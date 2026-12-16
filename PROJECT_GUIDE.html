@@ -1,0 +1,1063 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Distributed vector search for RAG · YZV411E</title>
+<style>
+:root{--ink:#123c3e;--dark:#0b3035;--teal:#007666;--mint:#85ebc5;--gold:#ffbe70;--rust:#994609;--line:#d4e2dc;--paper:#fcfbf6;--card:#f1f5ef;--mono:"DejaVu Sans Mono",Consolas,monospace;font:17px/1.55 system-ui,sans-serif;color:var(--ink);background:var(--paper)}*{box-sizing:border-box}body,figure,h1,h2,h3,p{margin:0}a{color:var(--teal)}.wrap{width:min(1088px,92%);margin:auto}header,.terminal{background:var(--dark);color:#fff}.mast,.row,.plothead,footer,.control,.legend,.sum,.steps,nav .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px}.mast,small,.cap,.legend,.control,nav a,.termnote{font:600 .72rem/1.5 var(--mono);letter-spacing:.04em}.mast{padding:20px 0;border-bottom:1px solid #ffffff30}.mast span{font-size:1.22rem;color:var(--mint)}
+.hero,.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:28px}.hero{padding:44px 0 54px}h1{font-size:clamp(3rem,5.7vw,4.6rem);line-height:1;letter-spacing:-.062em}i{font-style:normal;color:var(--mint)}.hero p{font:1.42rem/1.35 Georgia,serif;max-width:385px;margin:24px 0;color:#e7f8ed}.start{color:var(--mint);font-weight:650;text-underline-offset:5px}.map{padding:18px 21px;background:#113c40;border:1px solid #446467;border-radius:16px}.map small{color:#b7d2d0;font: .78rem/1.4 system-ui;display:block;margin-top:6px}.plothead{font:.84rem var(--mono)}svg{display:block;width:100%}svg text{fill:var(--ink);font:600 13px var(--mono)}#field{cursor:crosshair;touch-action:none;margin:10px 0}.legend{color:#dce9e5;font-weight:400;justify-content:center;flex-wrap:wrap}.legend span:last-child{color:var(--gold)}.control{font-size:.9rem;margin:15px 0}.control input{flex:1;min-width:0;accent-color:var(--teal)}.map input{accent-color:var(--mint)}output{text-align:right;min-width:6ch}#found{font-size:.93rem;font-weight:650;color:var(--mint)}
+button{font:600 .82rem/1.3 system-ui,sans-serif;color:var(--ink);cursor:pointer;border:0;border-radius:6px;background:transparent;padding:8px 12px}.switch{display:inline-flex;flex-wrap:wrap;gap:2px;border:1px solid #bed5cc;background:#fff;padding:3px;border-radius:9px}button[aria-pressed=true]{background:var(--ink);color:white}.map .switch{background:#0c3035;border-color:#577377}.map button{color:#fff}.map button[aria-pressed=true]{color:var(--dark);background:var(--mint)}button:hover{box-shadow:inset 0 0 0 1px #799a97}
+nav{background:var(--paper);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}nav .wrap{overflow:auto;scrollbar-width:thin}nav a{font-size:.79rem;letter-spacing:-.02em;text-decoration:none;white-space:nowrap;padding:16px 1px;color:var(--ink)}nav a:hover,nav a[aria-current]{box-shadow:inset 0 -3px var(--teal);color:var(--teal)}
+main.wrap{max-width:948px}section{padding:56px 0;border-bottom:1px solid #c9d5d0;scroll-margin-top:48px}section>small{color:var(--teal);letter-spacing:.11em}h2{font-size:clamp(1.95rem,4vw,3rem);line-height:1.08;letter-spacing:-.05em;margin:9px 0 28px}h3{font-size:1.24rem;letter-spacing:-.025em;line-height:1.27}section>h3{margin:36px 0 16px}section>p{max-width:800px;margin:18px 0}p{margin:14px 0 0;text-wrap:pretty}figure,.lab,.lesson,.sum,.steps,.matrix,.strip{border-radius:14px;background:var(--card);padding:24px;border:1px solid var(--line)}.grid{gap:16px;align-items:stretch;margin:18px 0}.lesson{align-items:center}.lesson figure{background:transparent;border:none;padding:0}.lesson h3{margin-top:18px}.lesson small,.lab small,figcaption,.steps small,.sum small{font: .88rem/1.5 system-ui;display:block;color:#476460;margin-top:10px;letter-spacing:0}.lesson small{margin-top:15px}.lab{margin:18px 0}.row{flex-wrap:wrap;margin-bottom:22px}.stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;font-size:.9rem}.stat>div{padding-left:15px;border-left:2px solid #56a990}.stat b{display:block;font-size:clamp(1.45rem,3.5vw,2.25rem);letter-spacing:-.05em;line-height:1.3;font-variant-numeric:tabular-nums}
+.terminal{border-radius:14px;padding:24px 0;margin:22px 0;background-image:radial-gradient(#ffffff08 1px,transparent 1px);background-size:13px 13px}.cap,.termnote{text-align:center;color:#cde3de;font-weight:400;padding:0 10px;font-size:.8rem}.termnote{color:#b2cdc7;margin-top:12px}.terminal pre,.math{font:clamp(10px,1.55vw,17px)/1.23 var(--mono);margin:10px auto;width:max-content;max-width:100%;overflow:auto;letter-spacing:0;font-variant-ligatures:none}.terminal pre{padding:0 10px;color:#eaf6ee}.terminal em,.terminal strong,.math em{font-style:normal;font-weight:700;color:var(--mint)}.terminal strong{color:var(--gold)}s{color:#9db8b5}.math{font-size:clamp(.7rem,1.61vw,1.04rem);line-height:1.5}.math em{color:var(--teal)}#search figure svg{max-height:230px}.steps,.sum{justify-content:space-evenly;text-align:center}.steps b{font-size:.96rem}.steps span,.sum span{color:var(--teal);font-size:1.3rem}.sum b{font:700 1.42rem var(--mono)}.sum small{margin-top:4px}
+details{border-top:1px dashed #b7cbc4;margin:24px 0 0}summary{font-size:.94rem;cursor:pointer;font-weight:650;padding:18px 0 0;color:var(--teal)}details[open] summary{padding-bottom:14px}.notes{padding:10px 0 12px;max-width:820px;overflow-wrap:anywhere}.notes p{margin:12px 0}.notes h3{margin-top:25px}li{margin:9px 0}.notes pre{overflow:auto}code{font:.9em/1.5 var(--mono);background:#e6eee9}.scroll{overflow:auto;margin:16px 0}table{font-size:.9rem;text-align:left;border-collapse:collapse}th,td{padding:10px;border:1px solid var(--line);vertical-align:top}th{background:#e4efe9}td:first-child{font-weight:600}.arch{text-align:center;background:var(--ink);color:white}.arch em{font-style:normal;display:block}.arch svg{display:none}.arch .pair{display:flex;justify-content:space-around;margin-top:16px}.arch figcaption{color:#b5d5ca}
+.coords{margin-top:16px;font:.95rem/1.8 var(--mono)}.tiles,.chips,.boxes,.dots{display:flex;gap:5px;margin-top:10px}.tiles span,.chips span,.boxes span{padding:8px 0;border-radius:6px;text-align:center;flex:1;font:600 .9rem var(--mono);color:var(--ink);background:#dfe6e2}.tiles span[data-id="42"],.w1,.boxes span.w1,.chips span.w1{background:#bce9d8;color:#005d4d}.tiles span[data-id="17"],.w2,.boxes span.w2,.chips span.w2{background:#ffe1b7;color:#823e00}.chips span.off{opacity:.62;text-decoration:line-through}
+.rail{background:#dde6e1;border-radius:6px;overflow:hidden;height:12px;margin:6px 0 16px;display:flex}.rail div,.rail span,.cells i,.dots i{display:block;height:100%;background:var(--teal)}.rail .alt,#b2,.cells .alt{background:#c56220}.barlabel{display:flex;justify-content:space-between;gap:6px;align-items:end;line-height:1.35;font-size:.88rem;margin-top:13px}.barlabel b{white-space:nowrap;font-variant-numeric:tabular-nums}.chunks{height:36px;gap:2px}.chunks span{font:700 .8rem/36px var(--mono);text-align:center;color:white;overflow:hidden}.chunks span:nth-child(2n){opacity:.8}.route{text-align:center}.center{background:var(--ink);padding:10px;border-radius:7px;color:white;font-weight:600;max-width:230px;margin:auto}.chips{margin-bottom:22px}.fork{height:22px;width:52%;margin:20px auto 0;border:2px solid #608b80;border-bottom:0;position:relative}.fork:before{content:'';left:50%;width:2px;background:#608b80;height:20px;position:absolute;bottom:100%}.reverse{transform:rotate(180deg);margin:0 auto 20px}.worker{margin:0}.worker>div{background:#fff;border-radius:9px;padding:16px}.listids{font:.85rem var(--mono);margin:8px 0}.worker .rail{margin:10px 0}.worker strong{font-size:1.12rem}#listGrid{margin:20px 0}
+.matrix{display:grid;grid-template-columns:auto 1fr 1fr;gap:12px;align-items:center;text-align:center}.matrix>div{padding:15px 10px;background:#fff;border-radius:8px;font-size:.9rem}.cells{display:flex;gap:6px;justify-content:center;margin-bottom:10px}.cells span{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;width:42%}.cells i{aspect-ratio:1;border-radius:1px;background:#dce7e2}.cells i.on{background:var(--teal)}.cells i.on.alt{background:#c56220}.dots{margin:24px 0}.dots i{width:8%;max-width:30px;aspect-ratio:1;border-radius:50%}.dots i.miss{background:#cedcd6}.ladder{text-align:center;color:#526b65;font-weight:bold;margin-top:18px}.ladder b{display:block;color:var(--ink);padding:10px;font-size:.92rem;border-radius:7px;background:white}.ladder b:last-child{background:#cdf0df}#owners .boxes{margin:8px 0 14px}#owners{font-size:.9rem}footer{padding:26px 0 48px;font-size:.9rem}
+@media(max-width:800px){.hero{grid-template-columns:1fr;gap:20px;padding:28px 0}.hero br{display:none}h1{font-size:clamp(2.3rem,8vw,3rem)}.hero p{margin:12px 0;max-width:none;font-size:1.18rem}.start{display:none}.map{max-width:580px;width:100%;margin:auto}.grid:not(.worker,.strip){grid-template-columns:1fr}.lesson svg{max-height:270px}.terminal pre{font-size:1.92vw}.math{font-size:clamp(.72rem,2.9vw,1rem)}.mast{flex-wrap:wrap;gap:0}.mast,.mast small{font-size:.65rem}.steps b,.steps small{font-size:.84rem}.steps{gap:5px}.sum b{font-size:1rem}nav .wrap{gap:18px}section{padding:36px 0}.stat>div{font-size:.8rem;padding-left:9px}.stat b{font-size:clamp(1rem,4vw,1.6rem)}}
+@media(max-width:560px){:root{font-size:16px}.map,.lab,.lesson,figure,.sum,.steps,.matrix,.strip{padding:15px}.terminal{margin:15px 0;padding:16px 0}.terminal pre{font-size:12px;margin:6px auto;line-height:1.24}.cap,.termnote{font-size:.72rem}.worker{gap:6px}.worker>div{padding:9px 4px}.worker strong,.listids{font-size:.8rem}.chips span{font-size:.77rem}.sum,.steps{flex-wrap:wrap;gap:5px}.sum small{font-size:.72rem}.sum b{font-size:.84rem}.steps{flex-direction:column}.steps span{transform:rotate(90deg)}.stat{gap:5px}.stat b{font-size:4.15vw}.matrix{font-size:.84rem;gap:6px;padding:9px}.matrix>div{font-size:.78rem;padding:14px 3px}.cells{gap:2px}.cells span{grid-template-columns:repeat(4,1fr);gap:2px}.strip{grid-template-columns:1fr}.hero .map{padding:12px}.plothead{font-size:.77rem}.legend{font-size:.64rem}.mast{padding:12px 0}.control{font-size:.82rem}.barlabel{font-size:.77rem}button{font-size:.78rem;padding:8px}.terminal pre{padding:0 5px}.stat div{overflow-wrap:anywhere}.switch{gap:0}}
+@media print{nav,footer,.start{display:none}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.grid,.lab,.terminal,figure,.map{break-inside:avoid}section{padding:20px 0}h2,h3{break-after:avoid}}
+h1{font-size:clamp(2.5rem,5.05vw,3.85rem)}
+[hidden],.narrow{display:none!important}
+.cells i.alt:not(.on){background:#dce7e2}
+@media(max-width:800px){h1{font-size:clamp(2.25rem,8.6vw,3rem)}.map{justify-self:center}}
+@media(max-width:600px){
+.terminal .wide{display:none}.terminal pre.narrow{display:block!important;font-size:clamp(11px,3.65vw,15px);line-height:1.3}
+}
+
+.notes pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.roadmap{padding:22px 24px 24px}.roadmap .cap{margin-bottom:18px}
+#phases{max-width:670px;margin:auto}#phases button{width:100%;border:1px solid #78a8a3;background:#113c40;color:#e8f4ed;font:600 .94rem/1.35 var(--mono);min-height:48px}
+#phases>button{display:block;margin:auto;width:48%}
+#phases button span{color:var(--mint);padding-right:.45em}
+#phases button[aria-pressed=true],#phases button[aria-pressed=true] span{background:var(--mint);color:var(--dark)}
+#phases button:hover{border-color:var(--mint);box-shadow:0 0 0 1px var(--mint)}
+#phases button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#phases .fork{height:15px}.branches{display:grid;grid-template-columns:48% 48%;gap:4%}
+.stem{height:20px;width:2px;margin:auto;background:#608b80}
+.phasecard{display:grid;grid-template-columns:1fr 1fr;gap:22px;max-width:840px;margin:22px auto 0;padding-top:14px;border-top:1px solid #547573}
+.phasecard small{color:var(--mint)}.phasecard>div+div small{color:var(--gold)}.phasecard p{font-size:.93rem;line-height:1.45;margin-top:5px}
+.cloudframe{padding:17px 0 24px;margin:0 auto 14px}.cloudframe .center small{color:#c3eae0;margin:0}
+#workerNodes{display:flex;gap:6px;position:relative;justify-content:center}
+#workerNodes:before{content:"";position:absolute;top:0;left:var(--inset);right:var(--inset);height:2px;background:#608b80}
+#workerNodes span{width:100%;max-width:168px;text-align:center;position:relative;background:#c2eada;color:#075349;border-radius:6px;padding:12px 0;margin-top:20px;font:700 .92rem var(--mono)}
+#workerNodes span:before{content:"";position:absolute;top:-20px;left:calc(50% - 1px);height:20px;width:2px;background:#608b80}
+.workerinfo{margin:12px auto 0;font-size:.9rem;text-align:center}.cloud .control{margin-top:26px}
+.cloud .stat b{font-size:clamp(1.25rem,3.2vw,2rem)}.cloud .stat{margin-top:0}
+.cloud .costline{border-top:1px solid var(--line);padding:17px 0 7px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#cost{font:700 1.75rem var(--mono);color:var(--teal)}#workers button{min-width:42px}
+.notes .scroll th{white-space:nowrap}.notes .scroll td{overflow-wrap:normal}
+@media(max-width:600px){
+.roadmap{padding:17px 12px}.phasecard{grid-template-columns:1fr;gap:10px}
+#phases button{font-size:.8rem;min-height:46px;padding:7px 4px}
+#phases>button{width:78%}.branches button span{display:block}
+#workerNodes{gap:3px}#workerNodes span{font-size:.76rem}#cost{font-size:1.35rem}.cloud .stat{font-size:.82rem}
+.cloud .stat b{font-size:1.1rem}.cloudframe{padding-bottom:4px}.cloud .costline{font-size:.89rem}
+}
+
+</style></head>
+<body id="top">
+<header><div class="wrap">
+<div class="mast"><b><span>▦</span> YZV411E &nbsp;/&nbsp; BIG DATA ANALYTICS</b><small>TEAM GUIDE &nbsp;·&nbsp; DUE 22 DEC 2026</small></div>
+<div class="hero">
+<div><h1>Distributed <br>vector search <br>for <i>RAG</i></h1>
+<p>Can more workers find better passages in the same amount of time?</p>
+<a class="start" href="#overview">Follow a query ↓</a></div>
+<div class="map">
+<div class="plothead"><b>01 / Search space</b><div class="switch" id="mode"><button>Exact</button><button aria-pressed="true">IVF</button></div></div>
+<svg viewBox="0 0 500 275" id="field" tabindex="0" role="group" aria-label="Toy search space. Move the query with arrow keys or a pointer."></svg>
+<div class="legend"><span>◆ Centroid</span><span>● Passage</span><span>✚ Query</span></div>
+<div class="control"><label for="probes">nprobe</label><input id="probes" type="range" min="1" max="8" value="2"><output id="probeNum" for="probes">2 / 8</output></div>
+<div id="found" aria-live="polite"></div>
+<small>Move the cross on this 2D example. White dots are returned results. Orange rings mark missed neighbors.</small>
+</div></div></div></header>
+<nav><div class="wrap"><a href="#top">↑</a><a href="#overview">RAG</a><a href="#roadmap">Roadmap</a><a href="#cloud">Cloud</a><a href="#search">Exact</a><a href="#means">KMeans</a><a href="#build">Spark</a><a href="#example">IVF</a><a href="#scaling">Scaling</a><a href="#pilot">Pilot</a><a href="#experiments">Tests</a><a href="#tools">Databricks</a><a href="#research">Research</a><a href="#next">Next</a></div></nav>
+<main class="wrap">
+<section id="overview"><small>02 / THE BIG PICTURE</small><h2>Where retrieval fits</h2>
+<div class="stat"><div><b>8.84M</b>MS MARCO passages</div><div><b>384</b>values per vector</div><div><b>13.58 GB</b>float32 vectors alone</div></div>
+<div class="terminal"><div class="cap">The same index connects two jobs</div>
+<pre class="wide">
+          BUILD ONCE                         SEARCH PER QUESTION
+    ┌─────────────────────┐              ┌──────────────────────────┐
+    │   8.84M passages    │              │ “How do I reset my       │
+    │   original IDs      │              │  employee password?”     │
+    └──────────┬──────────┘              └────────────┬─────────────┘
+               ▼                                      ▼
+        <em>MiniLM encoder</em>                         <em>MiniLM encoder</em>
+               │                                      │
+       passage vectors                           query vector
+               ▼                                      ▼
+    ┌─────────────────────┐              ┌──────────────────────────┐
+    │  Spark builds IVF   │─────────────▶│   Retrieve top passages  │
+    └─────────────────────┘              └────────────┬─────────────┘
+                                                      ▼
+                                           <strong>LLM answer + source IDs</strong>
+</pre><pre class="narrow">8.84M passages      Query
+      │               │
+      ▼               ▼
+ <em>MiniLM encoder</em>    <em>MiniLM</em>
+      │               │
+      ▼               ▼
+┌────────────┐  ┌───────────┐
+│ Spark IVF  │─▶│ Retrieve  │
+└────────────┘  └─────┬─────┘
+                      ▼
+              <strong>Answer + IDs</strong></pre></div>
+<p>Retrieval-augmented generation (RAG) gives a language model relevant passages before it answers. Our experiment measures the search step.</p>
+<details><summary>Dataset, model and project scope</summary><div class="notes"><p>Imagine an employee asks, “How do I reset my password?” A retrieval-augmented generation (RAG) system finds passages, supplies them to a language model and shows the source IDs alongside its answer. Our project focuses on finding those passages. The final demo connects that search to an answer.</p>
+<p>Our benchmark is <a href="https://huggingface.co/datasets/BeIR/msmarco">BEIR MS MARCO</a>, an English passage collection. The employee question is an illustration. The experiments use the benchmark queries and <a href="https://huggingface.co/datasets/BeIR/msmarco-qrels">relevance judgments</a>.</p>
+<div aria-label="Dataset, model and project scope" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Scale</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8,841,823 passages</td>
+<td>Corpus size reported in the project audit. Each passage keeps its original ID.</td>
+</tr>
+<tr>
+<td>384 dimensions</td>
+<td>The pilot selected <a href="https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2">all-MiniLM-L6-v2</a>. Each float32 vector needs 1,536 bytes.</td>
+</tr>
+<tr>
+<td>13.58 GB</td>
+<td>Estimated vector storage alone, about 12.65 GiB. Budget separately for IDs, text, working memory and the index.</td>
+</tr>
+<tr>
+<td>1, 2, 4 or 8 workers</td>
+<td>Add one coordinator for cloud tests. The final size depends on quota.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>What changed since the proposal?</strong> The proposal centers on distributed index construction. We keep that experiment and add distributed exact and IVF search. The course goal is a reproducible comparison. New algorithms can wait until the baseline works.</p></div></details>
+</section>
+<section id="roadmap"><small>03 / IMPLEMENTATION ROADMAP</small><h2>Build a baseline at every step</h2>
+<p>Start on the RTX 3050 Ti laptop. Keep every working search path for the final comparison.</p>
+<div class="terminal roadmap">
+<div class="cap">Select a stage to see its output and test</div>
+<div id="phases">
+<button><span>0</span> Audit &amp; encode</button>
+<div class="stem"></div>
+<button><span>1</span> Local exact</button>
+<div class="fork"></div>
+<div class="branches"><button><span>2</span> Distributed exact</button><button><span>3</span> Local IVF-Flat</button></div>
+<div class="fork reverse"></div>
+<button><span>4</span> Distributed IVF-Flat</button>
+<div class="stem"></div>
+<button><span>5</span> Benchmarks &amp; demo</button>
+</div>
+<div class="phasecard" aria-live="polite"><div><small>BUILD</small><p id="make"></p></div><div><small>CHECK</small><p id="check"></p></div></div>
+</div>
+<div class="steps"><b>RTX 3050 Ti<small>Batch sizes 32 → 256 if they fit</small></b><span>→</span><b>Parquet<small>IDs + unit vectors</small></b><span>→</span><b>Local processes<small>Coordinator + workers</small></b></div>
+<details><summary>Full implementation checklist and laptop setup</summary><div class="notes"><p><strong>Build the simplest search first. Keep each working version as a benchmark.</strong> The two middle paths reuse the same exact scorer. One adds networking, the other adds clustering. Stage 4 combines them.</p>
+
+<div aria-label="Full implementation checklist and laptop setup" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>What we build</th>
+<th>How we know it works</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0 · Shared data</td>
+<td>Audit the passages. Save normalized MiniLM embeddings with IDs, queries, relevance labels and fixed subset IDs.</td>
+<td>Every retained ID maps to one finite, unit-length vector. Every benchmark reads the same inputs.</td>
+</tr>
+<tr>
+<td>1 · Local exact</td>
+<td>Score all rows with NumPy. Compare against FAISS CPU <code>IndexFlatIP</code> and save exact top-10 IDs and scores.</td>
+<td>A small hand-checked dataset, NumPy and FAISS agree within float tolerance, accounting for ties.</td>
+</tr>
+<tr>
+<td>2 · Distributed exact</td>
+<td>Split rows across persistent workers. Broadcast a query, return local top ten and merge.</td>
+<td>Match stage 1, even when all ten winners live on one worker. Mark missing replies as incomplete.</td>
+</tr>
+<tr>
+<td>3 · Local IVF</td>
+<td>Train centroids, build contiguous lists and sweep <code>nprobe</code>. Run FAISS <code>IndexIVFFlat</code> as an independent reference.</td>
+<td>Every ID appears once. Scanning all lists reproduces stage 1. A separately trained FAISS index may select different candidates.</td>
+</tr>
+<tr>
+<td>4 · Distributed IVF</td>
+<td>Use Spark to train, assign, shuffle and write whole lists. Route queries by owner and reuse the stage 2 merge.</td>
+<td>Load the same Spark-built index locally. Verify equal results for the same probed lists before comparing latency.</td>
+</tr>
+<tr>
+<td>5 · Evaluation and demo</td>
+<td>Run controlled comparisons. Connect retrieved text to a small RAG demo with source IDs.</td>
+<td>Save raw runs, settings, quality and latency plots, the demo, report and presentation. Mark any skipped runs.</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Start on the laptop</h3>
+<ul>
+<li><strong>Audit</strong> means counting missing or duplicate IDs, empty or repeated text, passage lengths and total rows. Retain repeated text under distinct valid IDs because the labels refer to IDs.</li>
+<li><strong>GPU</strong> · Use the laptop's RTX 3050 Ti. Check available memory, start with a small batch and try 32, 64, 128 and 256 only while they fit. Record peak memory, passages/s and truncation settings. Compare a sample of FP16 outputs against FP32 before choosing precision. Reuse any existing embeddings after verifying their IDs, model and settings.</li>
+<li><strong>Local testing</strong> · Use a tiny deterministic dataset first, then a representative subset. Run separate coordinator and worker processes on localhost. Configure a list of worker addresses so changing P requires no code edits. A local multi-process run tests correctness, not multi-node speedup.</li>
+<li><strong>Existing code</strong> · When available, reproduce the reported pilot and retain working components. The report names an RTX 4070. Its encoding speed is not a forecast for the RTX 3050 Ti.</li>
+</ul></div></details>
+</section>
+<section id="cloud"><small>04 / GOOGLE COMPUTE ENGINE</small><h2>How many workers can we run?</h2>
+<p>Target eight if quota permits. Four still gives us a scaling curve. Two is the fallback for a real multi-node comparison.</p>
+<div class="lab cloud">
+<div class="row"><h3>Workers + one coordinator</h3><div class="switch" id="workers" role="group" aria-label="Running worker count"><button>1</button><button>2</button><button>4</button><button>8</button></div></div>
+<div class="cloudframe"><div class="center">Coordinator<small>2 vCPUs · 8 GiB</small></div><div class="stem"></div><div id="workerNodes"></div><div class="workerinfo" id="workerInfo"></div></div>
+<div class="stat" aria-live="polite" id="capacity"></div>
+<div class="control"><label for="hours">Run time</label><input type="range" id="hours" min="1" max="24" step="1" value="10"><output id="duration" for="hours"></output></div>
+<div class="costline"><div><b id="hourly"></b> / hour</div><div>Compute estimate <b id="cost" aria-live="polite"></b></div></div>
+<small>USD · Iowa on-demand example · All selected VMs running. Excludes disks, IPs, other network charges, taxes and credits. This calculator does not create VMs.</small>
+</div>
+<details><summary>VM sizes, price sources and cloud checklist</summary><div class="notes"><p><strong>P counts workers only.</strong> Add one coordinator VM for networked runs. Target 8 workers if quota allows, prefer at least 4, and keep 2 as the fallback. The laptop prepares the data and launches jobs. Run the benchmark client on the coordinator to keep the laptop's internet latency out of the measurement.</p>
+<ul>
+<li><strong>Coordinator</strong> · One <code>e2-standard-2</code> with 2 vCPUs and 8 GiB. Run the Spark master and driver during construction, then query routing, merging and timing during serving.</li>
+<li><strong>Workers</strong> · Identical <code>e2-highmem-4</code> VMs with 4 vCPUs and 32 GiB each. Keep all VMs in the same zone and VPC. Use internal addresses for <a href="https://cloud.google.com/vpc/network-pricing">worker traffic</a>. Measure memory headroom on one worker before scaling up.</li>
+</ul>
+<div aria-label="VM sizes, price sources and cloud checklist" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Workers + coordinator</th>
+<th>VMs</th>
+<th>Total vCPUs</th>
+<th>Total RAM</th>
+<th>Compute / hour</th>
+<th>Compute / 10 h</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 + 1</td>
+<td>2</td>
+<td>6</td>
+<td>40 GiB</td>
+<td>$0.25</td>
+<td>$2.48</td>
+</tr>
+<tr>
+<td>2 + 1</td>
+<td>3</td>
+<td>10</td>
+<td>72 GiB</td>
+<td>$0.43</td>
+<td>$4.29</td>
+</tr>
+<tr>
+<td>4 + 1</td>
+<td>5</td>
+<td>18</td>
+<td>136 GiB</td>
+<td>$0.79</td>
+<td>$7.90</td>
+</tr>
+<tr>
+<td>8 + 1</td>
+<td>9</td>
+<td>34</td>
+<td>264 GiB</td>
+<td>$1.51</td>
+<td>$15.13</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Cost assumptions</strong> · <a href="https://cloud.google.com/products/compute/pricing/general-purpose">Google Compute Engine on-demand prices</a> for Linux in Iowa (<code>us-central1</code>), checked 16 December 2026. Multiply hours by <code>0.06701142 + 0.18079932 × running workers</code> in USD, then round. Disk, external IP, other network charges, taxes and credits are excluded. Idle running VMs still count. These are planned configurations, not measured costs.</p>
+<h3>Cloud checklist</h3>
+<ol>
+<li>Check <a href="https://docs.cloud.google.com/compute/resource-usage">regional and global quotas</a>, disk capacity and the console price before provisioning. Choose the largest feasible worker count. A trial account cannot <a href="https://docs.cloud.google.com/free/docs/free-cloud-features">request quota increases</a>.</li>
+<li>Start with a coordinator and one worker. Verify private connectivity and load the artifacts. Add a second worker for a small end-to-end test before renting the rest.</li>
+<li>For each P, assign every row or list to an active owner, reload the manifest and verify full coverage. Simply switching off owners would drop data. Keep a separate single-machine run with no network hop.</li>
+<li>Save the results before teardown. <a href="https://docs.cloud.google.com/compute/docs/instances/suspend-stop-reset-instances-overview">Stop compute and remove unneeded resources</a>. Persistent disks can continue to incur charges while VMs are stopped.</li>
+</ol></div></details>
+</section>
+<section id="search"><small>05 / EXACT SEARCH</small><h2>Score every passage</h2>
+<div class="grid">
+<figure><h3>Cosine similarity</h3>
+<svg viewBox="0 0 350 210" role="img" aria-label="Arrows for three vectors. The angle from the query to the document determines the cosine score.">
+<path d="M32 12V185H332M32 185A155 155 0 0 1 187 30" fill="none" stroke="#bdcfca" stroke-dasharray="4"/>
+<path d="M32 185L75 36M68 45L75 36L77 49" fill="none" stroke="#be621f" stroke-width="3"/>
+<path d="M32 185L165 105M153 105L165 105L159 116" fill="none" stroke="#007569" stroke-width="3"/>
+<path d="M32 185H187L175 180M187 185L175 190" fill="none" stroke="#15393d" stroke-width="3"/>
+<path d="M84 185A52 52 0 0 0 76.6 158.2" stroke="#007569" fill="none" stroke-width="2"/>
+<text x="93" y="168">θ</text><text x="88" y="37">B · 0.28</text><text x="176" y="106">A · 0.86</text><text x="197" y="190">Query</text>
+</svg><figcaption>Unit vectors · A points closer to the query.</figcaption></figure>
+<figure><h3>One matrix operation</h3><pre class="math">
+  Passages      Query     Scores
+
+  ┌       ┐               ┌     ┐
+A │ · · · │    ┌ · ┐      │ .86 │
+B │ · · · │  × │ · │   =  │ .28 │
+C │ · · · │    └ · ┘      │ .71 │
+  └       ┘               └     ┘
+  N × 384      384 × 1     N × 1
+
+  <em>scores = X @ q</em></pre>
+<figcaption>Vectorization speeds up the arithmetic. The scan still reads all N rows.</figcaption></figure>
+</div>
+<p>Normalize each vector once. Cosine similarity becomes a dot product. For unit vectors, squared L2 distance is <code>2 − 2 × score</code>.</p>
+<h3>How can twenty scores be enough?</h3>
+<div class="terminal"><div class="cap">Scatter and gather · exact top 3 example</div><pre class="wide">
+                      ┌───────────────┐
+                      │ Query vector  │
+                      └───────┬───────┘
+              ┌───────────────┴───────────────┐
+              ▼                               ▼
+      <em>Worker 1 · shard A</em>               <strong>Worker 2 · shard B</strong>
+      ┌────────────────┐              ┌────────────────┐
+      │ <em>A   0.98</em>       │              │ <strong>F   0.96</strong>       │
+      │ <em>B   0.94</em>       │              │ G   0.92       │
+      │ C   0.91       │              │ H   0.90       │
+      ├────────────────┤              ├────────────────┤
+      │ <s>D   0.88</s>       │              │ <s>I   0.87</s>       │
+      └───────┬────────┘              └───────┬────────┘
+              └───────────────┬───────────────┘
+                              ▼
+                  Global top 3   <em>A</em>  <strong>F</strong>  <em>B</em>
+</pre><pre class="narrow">        Query vector
+     ┌──────┴──────┐
+     ▼             ▼
+  <em>Worker 1</em>      <strong>Worker 2</strong>
+┌───────────┐ ┌───────────┐
+│ <em>A   0.98</em>  │ │ <strong>F   0.96</strong>  │
+│ <em>B   0.94</em>  │ │ G   0.92  │
+│ C   0.91  │ │ H   0.90  │
+├───────────┤ ├───────────┤
+│ <s>D   0.88</s>  │ │ <s>I   0.87</s>  │
+└─────┬─────┘ └─────┬─────┘
+      └──────┬──────┘
+             ▼
+      Top 3   <em>A</em> <strong>F</strong> <em>B</em></pre></div>
+<p>For top 10, return ten ID–score pairs from <b>each</b> worker. An eleventh-place passage already has ten better neighbors on its own shard. Break ties by ID.</p>
+<div class="sum"><b>2 × 1,536 B<small>query copies</small></b><span>+</span><b>20 × 12 B<small>IDs and scores</small></b><span>=</span><b>3,312 B<small>raw payload</small></b></div>
+<details><summary>Scoring math and index terminology</summary><div class="notes"><h3>From a sentence to a score</h3>
+<p>An encoder converts a passage or query into a vector. Normalize every passage vector and query to unit length. Cosine similarity then equals the dot product. A larger score means the vectors point in more similar directions.</p>
+<p><strong>Exact search</strong> computes <code>scores = X @ q</code> for the passage matrix X and query q. Optimized matrix operations avoid a Python loop over millions of rows. They still examine every vector. A cold full scan of the target corpus reads roughly 13.58 GB of vector data. Batching queries can reuse those reads, so measure single-query latency and batch throughput separately.</p>
+<p><strong>Distributed exact search</strong> splits the rows across workers. Send each worker the same query, keep its best ten ID–score pairs and merge the replies. If a passage ranks eleventh on its own worker, ten passages already outrank it globally. Sorting ties by ascending ID everywhere makes this argument work even for equal scores.</p>
+<p>For two workers, the raw traffic is about <strong>3,312 bytes</strong> per query. That includes two copies of a 384-float query and twenty pairs of an int64 ID and float32 score. Protocol overhead, list IDs and passage text are extra.</p>
+<h3>From all passages to selected lists</h3>
+<p><a href="https://spark.apache.org/docs/latest/ml-clustering.html">KMeans</a> learns representative vectors called centroids. During training, alternate between assigning each sample vector to the closest centroid and moving each centroid to the mean of its assigned vectors. After training, freeze the centroids and assign the full corpus once. An <strong>inverted file index (IVF)</strong> reverses that mapping so a centroid ID leads directly to the list of its passages. <strong>IVF-Flat</strong> keeps full-precision vectors in those lists.</p>
+<div aria-label="Scoring math and index terminology" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+<th>Starting value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>nlist</code></td>
+<td>Number of clusters learned during construction</td>
+<td>4,096</td>
+</tr>
+<tr>
+<td><code>nprobe</code></td>
+<td>Number of nearest clusters searched for one query</td>
+<td>Sweep from 1 to all lists</td>
+</tr>
+<tr>
+<td><code>k</code></td>
+<td>Number of passages returned to the user</td>
+<td>10</td>
+</tr>
+</tbody>
+</table></div>
+<p>Choose clusters by squared Euclidean distance to the trained centroids. Score the selected passage vectors by dot product. For unit vectors, squared distance equals <code>2 − 2 × dot product</code>. A KMeans centroid can have a different length, so keep its original training metric for routing. See <a href="https://github.com/facebookresearch/faiss/wiki/MetricType-and-distances">FAISS distance conventions</a>.</p>
+<p><strong>Why store lists together?</strong> Suppose the assigned list IDs arrive as <code>[42, 17, 42, 91, 17, 42]</code>. After sorting by list they become <code>[17, 17, 42, 42, 42, 91]</code>. In this shard the directory entry for list 42 is the half-open row range <code>[2, 5)</code>. One slice now reads its three vectors and IDs. No scan of all assignments is needed.</p>
+<p><strong>Where can IVF miss?</strong> Imagine a query just inside the boundary of cluster A. The closest passage could sit just across that boundary in B. Scanning A perfectly still misses it. Increasing <code>nprobe</code> widens the candidate pool. Scanning every list should reproduce exact search.</p></div></details>
+</section>
+<section id="means"><small>06 / KMEANS</small><h2>Learn where the groups are</h2>
+<div class="grid lesson">
+<figure><svg id="kmplot" viewBox="0 0 320 275" role="img" aria-label="Eight points and two KMeans centroids moving over two updates"></svg></figure>
+<div><div id="kmsteps" class="switch"><button>Start</button><button>Update 1</button><button>Update 2</button></div>
+<h3 id="kmtitle"></h3><p id="kmhint"></p><div class="coords" id="coords"></div><small>Dots are documents. Diamonds are means.</small></div></div>
+<div class="steps"><b>Assign to nearest mean</b><span>→</span><b>Average each group</b><span>↻</span><b>Repeat until stable</b></div>
+<p>Train on a sample, freeze the centroids, then assign every passage once. KMeans learns groups. KNN is the task of finding the nearest neighbors.</p>
+<h3>Turn assignments into inverted lists</h3>
+<div class="grid strip"><div><small>INPUT ORDER</small><div class="tiles" id="unsorted"></div></div><div><small>GROUPED BY LIST</small><div class="tiles" id="sorted"></div></div></div>
+<p>To read list 42, jump directly to rows <code>[2, 5)</code> in the sorted shard. This is an inverted file index (IVF). IVF-Flat keeps the original vectors inside each list.</p>
+</section>
+<section id="build"><small>07 / DISTRIBUTED INDEXING</small><h2>Group passages by owner</h2>
+<div class="terminal"><div class="cap">Architecture B · example with two workers</div><pre class="wide">
+                ┌──────────────────────────────────┐
+                │      VM 1 · Spark driver         │
+                │    Coordinate MLlib training     │
+                └────────────────┬─────────────────┘
+                   broadcast 4,096 centroids
+                  ┌──────────────┴──────────────┐
+                  ▼                             ▼
+             <em>VM 2 · W1</em>                     <strong>VM 3 · W2</strong>
+        ┌───────────────────┐         ┌───────────────────┐
+        │ <em>A0</em> <strong>B2</strong> <em>C1</em> <strong>D3</strong> <em>E0 F1</em> │         │ <strong>G2</strong> <em>H0</em> <strong>I3</strong> <em>J1</em> <strong>K2 L3</strong> │
+        └─────────┬─────────┘         └─────────┬─────────┘
+                  │       <strong>B2, D3 ───────▶</strong>       │
+                  │          SHUFFLE            │
+                  │       <em>◀─────── H0, J1</em>       │
+                  ▼                             ▼
+        ┌───────────────────┐         ┌───────────────────┐
+        │ <em>List 0   A E H</em>    │         │ <strong>List 2   B G K</strong>    │
+        │ <em>List 1   C F J</em>    │         │ <strong>List 3   D I L</strong>    │
+        └───────────────────┘         └───────────────────┘
+</pre><pre class="narrow">     VM 1 · Spark driver
+   Broadcast 4,096 centers
+      ┌──────┴───────┐
+      ▼              ▼
+  <em>VM 2 · W1</em>      <strong>VM 3 · W2</strong>
+┌────────────┐ ┌────────────┐
+│ <em>A0</em> <strong>B2</strong> <em>C1</em>   │ │ <strong>G2</strong> <em>H0</em> <strong>I3</strong>   │
+│ <strong>D3</strong> <em>E0 F1</em>   │ │ <em>J1</em> <strong>K2 L3</strong>   │
+└─────┬──────┘ └──────┬─────┘
+      │   <strong>B2 D3 ──▶</strong>   │
+      │   SHUFFLE     │
+      │   <em>◀── H0 J1</em>   │
+      ▼               ▼
+┌────────────┐ ┌────────────┐
+│ <em>0   A E H</em>  │ │ <strong>2   B G K</strong>  │
+│ <em>1   C F J</em>  │ │ <strong>3   D I L</strong>  │
+└────────────┘ └────────────┘</pre><div class="termnote">A0 means passage A belongs to list 0. Color shows the target owner.</div></div>
+<p>Spark groups the rows. A manifest records which VM should load each list for serving. A Spark partition alone cannot guarantee where it will live.</p>
+<div class="lab"><div class="row"><h3>Same million vectors, different placement</h3><div class="switch" id="balance"><button>By ID</button><button>By size</button></div></div>
+<div id="alloc"></div><p id="allocText" aria-live="polite"></p></div>
+<details><summary>Spark, batches, files and the manifest</summary><div class="notes"><p>The diagram uses two workers for clarity. Each IVF list has one serving owner. The coordinator keeps the centroids, about 6 MiB at 4,096 × 384 float32 values, and a directory that maps each list to a worker. Each worker serves whole lists from local memory or disk.</p>
+
+<h3>Offline build</h3>
+<ol>
+<li><strong>Audit and embed.</strong> Check IDs and missing text. Preserve distinct IDs even when text repeats, because relevance labels use those IDs. Encode in bounded GPU batches and save normalized vectors with IDs in Parquet. Existing passages need no further splitting.</li>
+<li><strong>Train on a sample.</strong> Fix the sample, random seed and training settings. Use <a href="https://spark.apache.org/docs/latest/ml-clustering.html">Spark MLlib KMeans</a> as the starting point. Compare the reported Arrow and BLAS path if the existing implementation supports it.</li>
+<li><strong>Assign every vector.</strong> Share the centroids with executors. Compute nearest centroids in batches. A full float32 distance table would need about 145 GB. A 4,096-row batch against 4,096 centroids needs 64 MiB for that table.</li>
+<li><strong>Choose owners.</strong> Count vectors in each list, sort lists largest first and give each to the worker with the fewest assigned vectors so far. This balances stored rows approximately. One popular list can still dominate a query.</li>
+<li><strong>Shuffle and write.</strong> Group by owner and sort by list ID within each output shard. Store vectors and IDs together with offsets for direct access to each list. A uniform initial split would move roughly half the vector bytes across two workers. Measure actual shuffle traffic separately.</li>
+<li><strong>Publish and load.</strong> Write a manifest containing the index version, encoder, dimension, metric, centroids, list owners, counts, file locations and offsets. Load the designated shards on each serving worker and verify the version before accepting queries.</li>
+</ol>
+<p><strong>A Spark partition is a logical unit of work.</strong> The <a href="https://spark.apache.org/docs/latest/cluster-overview.html">Spark scheduler</a> runs tasks on executors. Repartitioning alone does not bind a list to a specific VM. The manifest and loading step establish physical ownership.</p>
+<h3>Online serving</h3>
+<p>Keep a search process running on each worker. The coordinator embeds a query once, selects lists globally, groups them by owner and sends one request to each participating worker in parallel. Workers scan local vectors and return their best k pairs. The coordinator merges, fetches the winning passages by ID and supplies them to the RAG demo. Keep Spark jobs out of the per-query path.</p>
+<p>If a required worker fails, report the query as failed or incomplete. A partial answer cannot count as a successful search over the selected lists.</p></div></details>
+</section>
+<section id="example"><small>08 / QUERY ROUTING</small><h2>Which workers get the query?</h2>
+<p>The coordinator selects the nearest <code>nprobe</code> centroids. Each owner scores the requested lists locally.</p>
+<div class="lab route"><div class="control"><label for="probe">nprobe</label><input id="probe" type="range" min="1" max="6" value="6"><output id="pcount" for="probe"></output></div>
+<div class="chips" id="chips"></div>
+<div class="center">Coordinator</div><div class="fork"></div>
+<div class="grid worker">
+<div><b>Worker 1</b><div class="listids" id="ids1"></div><div class="rail"><div id="b1"></div></div><strong id="w1"></strong></div>
+<div><b>Worker 2</b><div class="listids" id="ids2"></div><div class="rail"><div id="b2"></div></div><strong id="w2"></strong></div>
+</div><div class="fork reverse"></div><div class="center">Merge → top 10</div>
+<p id="total" aria-live="polite"></p><small>Illustrative lists, nearest centroid first. Try three probes to see the imbalance.</small></div>
+<h3>How much of 8.84M do we scan?</h3>
+<div class="lab"><div class="control"><label for="budget">nprobe</label><input type="range" id="budget" min="0" max="12" value="6"><output id="lists" for="budget"></output></div>
+<svg id="listGrid" viewBox="0 0 640 160" role="img" aria-label="Selected share of 4,096 equal-sized lists"></svg>
+<div class="stat" id="summary" aria-live="polite"></div>
+<small>Equal-size estimate · Each square is one of 4,096 lists. In practice, sum the sizes of the selected lists.</small></div>
+<details><summary>List sizes and the worked calculation</summary><div class="notes"><p>Suppose <code>nprobe = 6</code>. These invented numbers illustrate routing. The IDs are in order of increasing squared distance to the query.</p>
+<div aria-label="List sizes and the worked calculation" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Rank</th>
+<th>List</th>
+<th>Distance²</th>
+<th>Owner</th>
+<th>Vectors</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>42</td>
+<td>0.12</td>
+<td>W1</td>
+<td>2,100</td>
+</tr>
+<tr>
+<td>2</td>
+<td>981</td>
+<td>0.15</td>
+<td>W2</td>
+<td>1,850</td>
+</tr>
+<tr>
+<td>3</td>
+<td>17</td>
+<td>0.18</td>
+<td>W1</td>
+<td>2,400</td>
+</tr>
+<tr>
+<td>4</td>
+<td>320</td>
+<td>0.21</td>
+<td>W2</td>
+<td>1,900</td>
+</tr>
+<tr>
+<td>5</td>
+<td>821</td>
+<td>0.24</td>
+<td>W2</td>
+<td>2,200</td>
+</tr>
+<tr>
+<td>6</td>
+<td>712</td>
+<td>0.26</td>
+<td>W1</td>
+<td>1,550</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Worker 1</strong> scans lists 42, 17 and 712 for 6,050 vectors. <strong>Worker 2</strong> scans lists 981, 320 and 821 for 5,950. The coordinator receives at most twenty pairs and returns ten. Only 12,000 passage vectors enter scoring, plus 4,096 centroids for routing.</p>
+<p>Try stopping at rank three. The two workers now scan 4,500 and 1,850 vectors. The coordinator waits for the slower reply. <strong>Balanced storage does not guarantee balanced queries.</strong></p>
+<h3>How the search cost grows</h3>
+<p>With equal list sizes, the estimated candidate count is <code>N × nprobe / nlist</code>. The actual count is the sum of the selected list sizes. Neither number predicts recall by itself.</p>
+<div aria-label="List sizes and the worked calculation" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Lists probed out of 4,096</th>
+<th>Expected vectors, rounded</th>
+<th>Corpus scanned</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>2,159</td>
+<td>0.024%</td>
+</tr>
+<tr>
+<td>16</td>
+<td>34,538</td>
+<td>0.39%</td>
+</tr>
+<tr>
+<td>64</td>
+<td>138,153</td>
+<td>1.56%</td>
+</tr>
+<tr>
+<td>128</td>
+<td>276,307</td>
+<td>3.13%</td>
+</tr>
+<tr>
+<td>512</td>
+<td>1,105,228</td>
+<td>12.50%</td>
+</tr>
+<tr>
+<td>4,096</td>
+<td>8,841,823</td>
+<td>100%</td>
+</tr>
+</tbody>
+</table></div>
+<p>At small probe counts, local search may finish before a remote worker could reply. With more probes, two workers may exploit independent memory bandwidth. At large probe counts, both workers will often participate even with whole-list ownership. We need measured latency to locate the crossover, if one exists.</p></div></details>
+</section>
+<section id="scaling"><small>09 / SYSTEMS</small><h2>What sets the speed limit?</h2>
+<div class="grid"><figure><h3>Memory bandwidth</h3><div id="memory"></div>
+<figcaption>Illustration · 13.58 GB from RAM at 50 GB/s, with 6.8 GFLOP at 500 GFLOP/s. More cores can share the same bandwidth limit.</figcaption></figure>
+<figure><h3>The slowest reply wins</h3><div id="slow"></div>
+<figcaption>Illustration · All four replies are required. The last worker takes 140 ms, before any final merging.</figcaption></figure></div>
+<div class="terminal"><div class="cap">Two ways to use two machines</div><pre class="wide">
+        SHARDING                             REPLICATION
+          Query A                       Query A       Query B
+        ┌────┴────┐                        │             │
+        ▼         ▼                        ▼             ▼
+    ┌───────┐ ┌───────┐               ┌────────┐    ┌────────┐
+    │ <em>1 → 5</em> │ │ <strong>6 → 10</strong>│               │ <em>1 → 10</em> │    │ <strong>1 → 10</strong> │
+    └───┬───┘ └───┬───┘               └───┬────┘    └───┬────┘
+        └────┬────┘                       ▼             ▼
+           Merge                       Result A      Result B
+
+   Split the rows for capacity          Copy the rows for concurrency
+</pre><pre class="narrow">SHARDING · split the rows
+         Query A
+     ┌──────┴──────┐
+     ▼             ▼
+ ┌───────┐     ┌────────┐
+ │ <em>1 → 5</em> │     │ <strong>6 → 10</strong> │
+ └───┬───┘     └───┬────┘
+     └──────┬──────┘
+          Merge
+
+REPLICATION · two copies
+  Query A       Query B
+     ▼             ▼
+ ┌────────┐    ┌────────┐
+ │ <em>1 → 10</em> │    │ <strong>1 → 10</strong> │
+ └───┬────┘    └───┬────┘
+     ▼             ▼
+  Result A      Result B</pre></div>
+<div class="grid"><figure><h3>Strong scaling</h3><div id="strong"></div><figcaption>Fixed corpus. How much faster is the same job?</figcaption></figure><figure><h3>Weak scaling</h3><div id="weak"></div><figcaption>Fixed rows per worker. Does latency stay stable?</figcaption></figure></div>
+<details><summary>Parallel speedup and Amdahl’s law</summary><p>For parallel fraction f and P workers, ideal speedup is <code>1 / ((1 − f) + f/P)</code>. Even without network cost, a serial 10% caps speedup at 10×. Real queries add dispatch, the slowest worker response and the merge.</p></details>
+</section>
+<section id="pilot"><small>10 / REPORTED PILOT · ONE MACHINE</small><h2>What the first run suggests</h2>
+<div class="lab"><div class="row"><h3>999,574 vectors</h3><div class="switch" id="measure"><button>Latency</button><button>QPS</button><button>Overlap</button><button>Recall</button></div></div>
+<div id="pilotBars"></div><p id="pilotText"></p><small>Progress report · Table II · Labels show lists / probes. Values await independent reproduction.</small></div>
+<p>FAISS scanned both sets of IVF lists. These numbers compare the built indexes. The report used an RTX 4070 for encoding. We still need to time our RTX 3050 Ti and test retrieval across VMs.</p>
+<details><summary>Reported timings and sampling caveats</summary><div class="notes"><p><strong>Evidence from the supplied progress report.</strong> The figures below come from Tables I and II and Section II-E of <code>progress_report_revised.pdf</code>. They describe one machine. The team still needs to reproduce them from the implementation.</p>
+<ul>
+<li>The audit found 162 repeated passages and no missing IDs, empty texts or duplicate IDs. The pilot kept repeated passages under their own IDs.</li>
+<li>On 999,574 vectors with 1,024 centroids, 20 training iterations reportedly took 314 s with MLlib, 25.8 s with Spark Arrow and 20.9 s with NumPy. Inspect the code and verify timing boundaries before explaining the differences.</li>
+<li>Going from one to two worker processes on the same machine gave 1.20× assignment speedup. Both processes shared a CPU and memory bus. Separate-machine scaling remains open.</li>
+</ul>
+<div aria-label="Reported timings and sampling caveats" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Pilot index</th>
+<th>Lists / probes</th>
+<th>Recall@10</th>
+<th>Overlap@10</th>
+<th>Median ms</th>
+<th>QPS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FAISS Flat</td>
+<td>All rows</td>
+<td>0.829</td>
+<td>1.000</td>
+<td>36.60</td>
+<td>874</td>
+</tr>
+<tr>
+<td>FAISS IVF-Flat</td>
+<td>1,024 / 64</td>
+<td>0.793</td>
+<td>0.938</td>
+<td>2.29</td>
+<td>559</td>
+</tr>
+<tr>
+<td>Spark-built IVF</td>
+<td>1,024 / 64</td>
+<td>0.792</td>
+<td>0.938</td>
+<td>2.17</td>
+<td>560</td>
+</tr>
+<tr>
+<td>FAISS IVF-Flat</td>
+<td>4,096 / 128</td>
+<td>0.794</td>
+<td>0.937</td>
+<td>1.33</td>
+<td>1,100</td>
+</tr>
+<tr>
+<td>Spark-built IVF</td>
+<td>4,096 / 128</td>
+<td>0.794</td>
+<td>0.939</td>
+<td>1.33</td>
+<td>1,103</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Read the columns carefully.</strong> Median latency used one thread and throughput used eight. The Spark-built lists were loaded into the FAISS scanner. These figures compare index construction choices. They cannot establish networked serving performance.</p>
+<p>The pilot added all 7,433 dev-relevant passages to a hash-based sample because only 3.4% of dev queries had a relevant passage in the first million rows. Fewer distractors can inflate subset recall. The pilot explored all 6,980 dev queries, so any later split of these queries must disclose that prior use.</p></div></details>
+</section>
+<section id="experiments"><small>11 / BENCHMARK DESIGN</small><h2>Change one thing at a time</h2>
+<div class="matrix"><b></b><b>One machine</b><b>Two workers</b><b>Exact</b><div data-cells="16">Full scan</div><div data-cells="8,8">Split scan</div><b>IVF</b><div data-cells="4">Selected lists</div><div data-cells="2,2">Routed lists</div></div>
+<p>Repeat the two-worker example at 1, 4 and 8 workers as quota permits. Compare across a row to isolate distribution. Compare down a column to isolate pruning. Keep the vectors, queries and scoring code fixed.</p>
+<div class="grid"><figure><h3>Overlap@10</h3><div class="dots" id="overlap"></div><b>8 / 10 = 80%</b><figcaption>How many of the exact search’s top ten came back?</figcaption></figure>
+<figure><h3>Recall@10</h3><div class="dots" id="recall"></div><b>2 / 3 ≈ 67%</b><figcaption>How many labeled relevant passages made the top ten?</figcaption></figure></div>
+<div class="terminal"><div class="cap">Benchmark runs · start with the highlighted settings</div><pre class="wide">
+      Workers       1    <em>2</em>    4    8        + one coordinator
+      Corpus       <em>10%</em>  25%  50%  100%      fixed passage IDs per subset
+      Lists      1,024     <em>4,096</em>             build once per index
+      Probes         4   8   16   32   <em>64</em>   128   256
+      Results       <em>10</em>                      per query
+</pre><pre class="narrow">Workers  1   <em>2</em>   4   8
+Corpus   <em>10%</em>  25%  50%  100%
+Lists    1,024   <em>4,096</em>
+Probes   4  8  16  32  <em>64</em>  128  256
+Top k    <em>10</em></pre></div>
+<p>Keep the local baseline separate from the one-worker network run. Reassign every list when P changes. Sweep probes without rebuilding.</p>
+<div class="steps"><b>Set a budget<br><small>Example · p95 ≤ 20 ms</small></b><span>→</span><b>Tune nprobe<br><small>Validation queries</small></b><span>→</span><b>Freeze and test<br><small>Recall + actual p95</small></b></div>
+<p>p95 is the time within which 95% of queries finish. If extra workers let us probe more lists within budget, do we actually retrieve more relevant passages?</p>
+<details><summary>Experiment order, measurements and correctness checks</summary><div class="notes"><p>Use a two-by-two comparison to separate the benefit of skipping vectors from the benefit of parallel execution.</p>
+<div aria-label="Experiment order, measurements and correctness checks" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Search</th>
+<th>One machine</th>
+<th>P workers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Exact</td>
+<td>Scan all rows locally</td>
+<td>Scan all row shards and merge</td>
+</tr>
+<tr>
+<td>IVF-Flat</td>
+<td>Scan selected lists locally</td>
+<td>Route the same selected lists to their owners and merge</td>
+</tr>
+</tbody>
+</table></div>
+<p>Use the same scoring implementation for the paired comparisons. Run <a href="https://github.com/facebookresearch/faiss/wiki/Faiss-indexes">FAISS Flat and IVF-Flat</a> as independent references. HNSW is a graph-based alternative in the proposal and pilot. We have deferred further HNSW work to keep the core comparison manageable.</p>
+<h3>Which runs come first?</h3>
+<div aria-label="Experiment order, measurements and correctness checks" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Target values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Active workers P</td>
+<td>1, 2, 4, 8 subject to quota, plus a direct local baseline</td>
+</tr>
+<tr>
+<td>Corpus fraction</td>
+<td>10%, 25%, 50%, 100% using reproducible subsets</td>
+</tr>
+<tr>
+<td>IVF lists</td>
+<td>1,024 and 4,096</td>
+</tr>
+<tr>
+<td>Probes</td>
+<td>4, 8, 16, 32, 64, 128, 256, plus 1 and all lists for correctness checks</td>
+</tr>
+<tr>
+<td>Returned passages</td>
+<td>Top 10 for every method</td>
+</tr>
+</tbody>
+</table></div>
+<ol>
+<li><strong>Prove correctness first.</strong> Test all four search paths locally. Repeat on two separate workers before running the full sweep.</li>
+<li><strong>Prioritize strong scaling.</strong> Hold corpus size fixed, start with 4,096 lists and 64 probes on a feasible subset, then increase P. Time builds independently. For serving, reuse the same centroids and list contents across P. Measure direct local execution on a worker-class VM and the one-worker network path separately.</li>
+<li><strong>Find the crossover.</strong> Sweep probes on the same index. Compare quality at equal p95 latency and latency at equal quality. Repeat at other corpus sizes and list counts as resources allow. A probe change requires no rebuild.</li>
+<li><strong>Check weak scaling if feasible.</strong> Keep rows per worker fixed, for example 1M, 2M, 4M and 8M rows at 1, 2, 4 and 8 workers respectively. Keep this series separate from the corpus-fraction sweep. Report actual scan counts since list sizes may be uneven.</li>
+</ol>
+<p>The fastest build and the fastest search may use different numbers of workers. Report both, alongside total resources and cost per run.</p>
+<h3>Questions and measurements</h3>
+<ol>
+<li><strong>Does building scale?</strong> Compare single-machine batched Python, one Spark worker and P Spark workers on separate machines. Record startup, training, assignment, shuffle, writing, total time, passages/s, peak memory and disk. Report speedup as one-worker time divided by P-worker time.</li>
+<li><strong>Where does parallel search pay off?</strong> Sweep <code>nprobe</code> at fixed <code>nlist</code>. Report median, p95 and p99 latency, queries per second (QPS), workers contacted, per-worker candidate counts and network bytes. Compare latency at matched quality.</li>
+<li><strong>Can we buy better results with parallelism?</strong> Pick a budget such as 20 ms p95 before testing. On validation queries select the best-quality configuration that meets the budget for each architecture. Freeze it, then report quality and actual p95 on the evaluation queries, including any budget violations. Report when no configuration qualifies.</li>
+<li><strong>What did the user gain?</strong> Measure retrieval separately from encoding, text lookup and answer generation. Show one end-to-end RAG example with the returned passage IDs and text.</li>
+</ol>
+<h3>Two different measures of quality</h3>
+<ul>
+<li><strong>Overlap@10</strong> is the fraction of the exact embedding search's top ten IDs recovered. If eight match, overlap is 0.8.</li>
+<li><strong>Recall@10</strong> is the fraction of a query's labeled relevant passages found in the first ten. If two of three are found, recall is 0.667. Average over queries with relevant judgments, using the same eligible set for each method.</li>
+</ul>
+<p>Exact similarity search has perfect overlap with itself. It can still miss human-relevant passages. More probes can improve agreement with exact search without improving relevance.</p>
+<h3>Checks before believing the plots</h3>
+<ul>
+<li>Verify every valid ID occurs once, every list has one owner, and counts, offsets and index versions agree.</li>
+<li>Compare distributed exact with local exact. Compare distributed IVF with local IVF on identical selected lists. Probe all lists to check against exact search. Document float tolerance and use the same tie rule.</li>
+<li>Include equal-score ties, empty lists, uneven list sizes, a query hitting one worker and all ten winners on one worker. Test a missing worker.</li>
+<li>Fix vectors, query split, metric, seeds, corpus IDs, batch size, concurrency and thread settings per comparison. Record VM specifications and total resources. Repeat runs and report variation. Separate cold starts from warm service.</li>
+<li>Keep raw measurements and configuration files. Plot quality against latency, build time against dataset size and per-query imbalance against tail latency. Report slowdowns as well as wins.</li>
+</ul></div></details>
+</section>
+<section id="tools"><small>12 / INDUSTRY EXAMPLE</small><h2>How Databricks saves memory</h2>
+<div class="terminal"><div class="cap">Product quantization · tiny example</div>
+<pre class="wide">
+             8 floats × 4 bytes = 32 bytes
+       ┌─────────┬─────────┬─────────┬─────────┐
+       │ .12 .45 │ .78 .23 │ .91 .34 │ .56 .87 │
+       └────┬────┴────┬────┴────┬────┴────┬────┘
+            ▼         ▼         ▼         ▼
+          book 1    book 2    book 3    book 4
+            ▼         ▼         ▼         ▼
+           <em>[17]</em>      <em>[231]</em>     <em>[54]</em>      <em>[103]</em>
+              4 one-byte codes = 4 bytes
+</pre><pre class="narrow">8 floats → 4 blocks → 4 codes
+
+[.12 .45] ── book 1 ──▶ <em>17</em>
+[.78 .23] ── book 2 ──▶ <em>231</em>
+[.91 .34] ── book 3 ──▶ <em>54</em>
+[.56 .87] ── book 4 ──▶ <em>103</em>
+
+      32 bytes → 4 bytes</pre></div>
+<p>Each block gets the ID of its closest learned representative. Databricks encodes offsets from IVF centroids. Their 768-dimensional example shrinks from 3,072 to 48 bytes per vector.</p>
+<div class="grid"><figure><h3>Databricks · IVF-PQ</h3><div class="ladder"><b>Scan compact codes in RAM</b>↓<b>Shortlist 400 candidates</b>↓<b>Fetch original vectors from storage</b>↓<b>Rerank and return 10</b></div></figure>
+<figure><h3>Our plan · IVF-Flat</h3><div class="ladder"><b>Select whole lists</b>↓<b>Route to their owners</b>↓<b>Score full vectors locally</b>↓<b>Merge and return 10</b></div></figure></div>
+<details><summary>Technology choices and sources</summary><div class="notes"><div aria-label="Technology choices and sources" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Role in the project</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Python, NumPy and BLAS</td>
+<td>Reference scoring, batched matrix operations and local validation</td>
+</tr>
+<tr>
+<td>PySpark, MLlib and <a href="https://spark.apache.org/docs/latest/spark-standalone.html">Spark Standalone</a></td>
+<td>Parallel build, task scheduling and data redistribution</td>
+</tr>
+<tr>
+<td>Parquet and Arrow</td>
+<td>Columnar storage and batched data exchange during construction</td>
+</tr>
+<tr>
+<td>FAISS CPU</td>
+<td>Exact ground truth and established IVF baseline</td>
+</tr>
+<tr>
+<td><a href="https://docs.cloud.google.com/compute/docs/create-linux-vm-instance">Google Compute Engine</a></td>
+<td>One coordinator and a configurable pool of up to eight workers</td>
+</tr>
+<tr>
+<td>Persistent search services</td>
+<td>Local vector scans and coordinator requests. Transport choice remains open.</td>
+</tr>
+</tbody>
+</table></div>
+<h3>What the Databricks example teaches us</h3>
+<p><a href="https://www.databricks.com/blog/decoupled-design-billion-scale-vector-search">Databricks' Storage Optimized design</a> builds indexes on temporary Spark clusters, groups lists in object storage and uses a separate Rust service for queries. This gives us a useful pattern for separating construction from serving. Our proposed workers own local lists. Databricks describes stateless query nodes using shared storage.</p>
+<p>Their <strong>product quantization (PQ)</strong> splits a vector into blocks and stores a short code for each block using a learned codebook. Their example compresses 768 float32 values from 3,072 bytes to 48 bytes. They score compressed candidates, fetch more than the requested ten and rerank with original vectors. Nearby reads are combined to reduce storage requests. Reranking can fix ordering only among fetched candidates.</p>
+<p>Our baseline uses IVF-Flat. Keeping full precision makes it easier to isolate the effects of routing and distribution. Compression is an option if memory becomes the limiting factor.</p></div></details>
+</section>
+<section id="research"><small>13 / RESEARCH QUESTIONS</small><h2>What else could we try?</h2>
+<div class="lab"><div class="row"><h3>Where should the lists live?</h3><div class="switch" id="layouts"><button>A · Split</button><button>B · Whole</button><button>C · Hybrid</button></div></div>
+<div id="owners"></div><p id="placement"></p></div>
+<h3>Can we safely skip a cluster?</h3>
+<div class="grid lesson"><figure><svg id="balls" viewBox="0 0 360 230" role="img" aria-label="A search radius around the query and a covering radius around a cluster. An outlier enlarges the cluster radius."></svg></figure>
+<div><div class="switch" id="outlier"><button>Keep outlier</button><button>Split it off</button></div><h3 id="verdict"></h3><p id="proof"></p><small>Ordinary Euclidean distance · hypothetical geometry with a fixed center</small></div></div>
+<p>The green circle reaches the current tenth result. If the orange circle cannot touch it, we can skip the entire orange list. Every separated outlier still needs a check.</p>
+<div class="grid"><figure><h3>What if lists are often paired?</h3><pre class="math">
+ Query 1   <em>42 ─── 17</em>    91
+ Query 2   <em>42 ─── 17</em>    53
+ Query 3   <em>42 ─── 17</em>    70</pre><figcaption>Put 42 and 17 together to reduce requests, or apart to split the scan?</figcaption></figure>
+<figure><h3>How many probes are enough?</h3><pre class="math">
+ Easy    <em>★</em> Q             ★
+ Hard    <em>★</em>       Q       <em>★</em>
+</pre><figcaption>Can centroid distances, list sizes and worker queues guide an adaptive budget?</figcaption></figure></div>
+<details><summary>Pruning proof and research backlog</summary><div class="notes"><p>These are hypotheses to investigate after the course baseline. Related ideas already exist in <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11469379/">distributed partitioning research</a> and <a href="https://lance.org/guide/distributed_indexing/">Lance's distributed index design</a>. Check prior work before claiming novelty.</p>
+<div aria-label="Pruning proof and research backlog" class="scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>Approach</th>
+<th>What changes</th>
+<th>What to test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A · Local fragments</td>
+<td>Workers keep their portion of every list using shared centroids.</td>
+<td>Can avoiding the global vector shuffle offset contacting all workers?</td>
+</tr>
+<tr>
+<td>B · Whole lists</td>
+<td>Each list has one owner. This is our baseline.</td>
+<td>How often does routing avoid a worker? How uneven is the scan?</td>
+</tr>
+<tr>
+<td>C · Hybrid</td>
+<td>Split large lists or replicate hot ones, with a single scan per logical fragment.</td>
+<td>Does lower tail latency justify extra storage and coordination?</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Placement and routing</h3>
+<ul>
+<li><strong>Locality during construction.</strong> If 90% of a list already lives on one worker, compare moving it for balance with keeping it there. Count how many queries it takes to recover any extra build cost.</li>
+<li><strong>Lists searched together.</strong> Use validation logs to count which lists co-occur. Spreading those lists can balance scans. Grouping them can reduce network requests. Test both under changing query mixes.</li>
+<li><strong>Adaptive probing.</strong> Compare fixed probe counts with distance thresholds or gaps between centroids. Test whether network delay, queue depth and list sizes improve the decision to contact another worker.</li>
+<li><strong>Slow workers.</strong> Measure how long the coordinator waits for the last response. Compare storage balance, per-query work balance and throughput under concurrency.</li>
+</ul>
+<h3>Can geometry rule out a cluster safely?</h3>
+<p>Suppose we already have ten results and the tenth is at distance r. A new candidate must lie within that radius to improve the result or win a tie. Only portions of the query ball in unsearched centroid regions can still matter.</p>
+<p>Store a <strong>covering radius</strong> R for each list, the largest distance of any member from its centroid c. For ordinary Euclidean distance the triangle inequality gives a lower bound on every member's distance from query q.</p>
+<pre><code class="language-text">lower bound = max(0, distance(q, c) − R)
+Skip the list only if the lower bound is strictly greater than r.
+</code></pre>
+<p>For example, if the centroid is 0.9 away and the list radius is 0.2, every member is at least 0.7 away. With a current tenth distance of 0.5, we can safely skip the list. Equality needs tie handling. Use ordinary distances here, since squared distances do not obey this triangle inequality.</p>
+<p>Two experiments follow from this observation.</p>
+<ol>
+<li>Store each passage's distance to its centroid and sort within a list. A passage at radius s can be skipped when the absolute difference between s and the query's centroid distance exceeds r.</li>
+<li>Give distant outliers their own searchable list or extra centroid. This may shrink the original list's bound. Keep every outlier reachable and measure the metadata and routing overhead.</li>
+</ol>
+<p><strong>An exact guarantee requires checking or safely excluding every remaining list.</strong> A fixed probe cutoff alone gives no such guarantee. Measure whether the bounds actually exclude enough vectors in 384 dimensions to justify computing them.</p></div></details>
+</section>
+<section id="next"><small>14 / COURSE SUBMISSION</small><h2>What comes next</h2>
+<div class="steps"><b>Prepare the data</b><span>→</span><b>Check local results</b><span>→</span><b>Scale as quota allows</b><span>→</span><b>Report and demo</b></div>
+<details><summary>Submission checklist and project records</summary><div class="notes"><ol>
+<li>Prepare the shared input data and verify a local exact search. Reproduce the reported pilot when its code arrives.</li>
+<li>Run the four search paths on a small deterministic dataset. Verify the distributed answers before measuring speed.</li>
+<li>Build and load the same index on separate VMs. Verify ownership and run the scaling tests up to the available quota.</li>
+<li>Package the scripts, configuration, measurements, plots, source-ID demo, short report and presentation. Mark any experiments that remain unrun.</li>
+</ol>
+<p><strong>Project records</strong> · The original scope is in <code>bdproposal.tex</code>. The preliminary measurements are in <code>progress_report_revised.pdf</code>. This guide records the team's working design. The <a href="https://arxiv.org/abs/2104.08663">BEIR paper</a> provides benchmark context.</p></div></details>
+</section>
+<footer><a href="#top">↑ Back to the search map</a><button id="all">Expand all notes</button></footer>
+</main>
+<script>const $=id=>document.getElementById(id), fmt=n=>n.toLocaleString('en-US');
+const teal='#007666',rust='#b75c16',mint='#8cf1cb',gold='#ffc270';
+function switches(id,render,index=0){
+ const buttons=[...$(id).querySelectorAll('button')];
+ function choose(i){buttons.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));render(i)}
+ buttons.forEach((b,i)=>b.onclick=()=>choose(i));choose(index)
+}
+function slider(id,fn){const el=$(id);el.oninput=()=>fn(+el.value);el.oninput()}
+const circle=(x,y,r,color,attr='')=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${color}" ${attr}/>`;
+const line=(a,b,c,d,col)=>`<path d="M${a} ${b} L${c} ${d}" stroke="${col}" stroke-width="1.7" stroke-dasharray="5 4"/>`;
+const diamond=(x,y,col)=>`<path d="M${x} ${y-8}l8 8 -8 8 -8 -8z" fill="${col}" stroke="#163a3d" stroke-width="1.5"/>`;
+const txt=(x,y,v)=>`<text x="${x}" y="${y}">${v}</text>`;
+const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+const centers=[[67,68],[190,64],[311,77],[433,56],[72,204],[210,200],[336,210],[449,182]];
+const rank=q=>centers.map((c,i)=>i).sort((a,b)=>dist(q,centers[a])-dist(q,centers[b]));
+let seed=169,q=[247,126],ivf=true;
+const rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
+const points=[];
+for(const [x,y] of centers){
+ for(let j=0;j<28;j++){
+   const offset=()=> (rand()+rand()+rand()-1.5)*46;
+   const p=[Math.max(7,Math.min(x+offset(),493)),Math.max(7,Math.min(y+offset(),268))];
+   points.push({p,list:rank(p)[0]});
+ }
+}
+function field(){
+ const n=ivf?+$('probes').value:8, active=rank(q).slice(0,n);
+ const scanned=points.filter(d=>active.includes(d.list));
+ const near=arr=>arr.slice().sort((a,b)=>dist(a.p,q)-dist(b.p,q)).slice(0,10);
+ const actual=near(scanned),exact=near(points);
+ let out='';
+ if(ivf)for(const i of active)out+=line(...q,...centers[i],"#72cbb9");
+ for(const d of points){
+  const hit=actual.includes(d),miss=exact.includes(d)&&!hit;
+  out+=circle(...d.p,hit?4.7:3.3,hit?'white':active.includes(d.list)?mint:'#668885');
+  if(miss)out+=circle(...d.p,6.4,'none','stroke="'+gold+'" stroke-width="1.7"')
+ }
+ if(ivf)centers.forEach((c,i)=>out+=diamond(...c,active.includes(i)?mint:'#9bb5ac'));
+ out+=circle(...q,11,'#10363a','stroke="'+gold+'" stroke-width="2"')+`<path d="M${q[0]-6} ${q[1]}h12 M${q[0]} ${q[1]-6}v12" stroke="${gold}" stroke-width="3"/>`;
+ $('field').innerHTML=out;
+ $('probeNum').textContent=n+' / 8';
+ const matches=actual.filter(x=>exact.includes(x)).length;
+ $('found').textContent=scanned.length+' of 224 scanned · '+matches+'/10 exact neighbors found';
+ $('field').setAttribute('aria-label','Toy query. Arrow keys move the cross. White dots are selected. Orange rings show missed neighbors. '+$('found').textContent);
+}
+switches('mode',i=>{ivf=!!i;$('probes').disabled=!ivf;$('probes').parentElement.hidden=!ivf;field()},1);
+$('probes').oninput=field;
+function move(x,y){q=[Math.max(12,Math.min(488,x)),Math.max(12,Math.min(263,y))];field()}
+function pointer(e){const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('field').getScreenCTM().inverse());move(p.x,p.y)}
+$('field').onpointerdown=e=>{$('field').setPointerCapture(e.pointerId);pointer(e)};
+$('field').onpointermove=e=>{if($('field').hasPointerCapture(e.pointerId))pointer(e)};
+$('field').onkeydown=e=>{const delta={ArrowUp:[0,-6],ArrowDown:[0,6],ArrowLeft:[-6,0],ArrowRight:[6,0]}[e.key];if(delta){e.preventDefault();move(q[0]+delta[0],q[1]+delta[1])}};
+const stages=[[[1,1],[2,1]],[[1,1.5],[38/6,37/6]],[[1.5,1.5],[8.5,8.5]]];
+const kmPoints=[[1,1],[2,1],[1,2],[2,2],[9,9],[8,9],[9,8],[8,8]];
+switches('kmsteps',i=>{
+ const project=([x,y])=>[30+25*x,256-24*y];
+ let html='';
+ for(let a=0;a<=10;a+=2)html+=line(...project([0,a]),...project([10,a]),'#cbdad3')+line(...project([a,0]),...project([a,10]),'#cbdad3');
+ const cm=stages[i];
+ const colors=[teal,rust];
+ kmPoints.forEach((p,j)=>{
+ const c=dist(p,cm[0])<dist(p,cm[1])?0:1;
+ const [x,y]=project(p);
+ html+=circle(x,y,6,colors[c])+txt(x-4,y+(p[1]===1||p[1]===8?19:-10),String.fromCharCode(65+j));
+ });
+ cm.forEach((v,j)=>{if(i)html+=line(...project(stages[i-1][j]),...project(v),colors[j]);html+=diamond(...project(v),j===0?mint:gold)});
+ $('kmplot').innerHTML=html;
+ $('kmtitle').textContent=['Start with two nearby points','The second mean moves','Two stable groups'][i];
+ $('kmhint').textContent=['A and C pick the first center. The other six pick the second.','The six-point average pulls the orange center northeast. B and D switch groups.','Both groups now have four points. Another assignment leaves them unchanged.'][i];
+ $('coords').innerHTML=cm.map((c,j)=>'<b style="color:'+colors[j]+'">◆ '+(j+1)+'</b> &nbsp; ('+c.map(a=>+a.toFixed(2)).join(', ')+')').join('<br>');
+});
+const assignments=[42,17,42,91,17,42];
+for(const name of ['unsorted','sorted'])$(name).innerHTML=(name==='sorted'?assignments.slice().sort((a,b)=>a-b):assignments).map(v=>'<span data-id="'+v+'">'+v+'</span>').join('');
+function bar(label,v,max,suffix='',alt=false){
+ return '<div class="barlabel">'+label+'<b>'+fmt(v)+suffix+'</b></div><div class="rail"><div class="'+(alt?'alt':'')+'" style="width:'+100*v/max+'%"></div></div>'
+}
+switches('balance',i=>{
+ const sizes=[400,300,100,80,50,40,20,10];
+ const groups=i?[[0,3,6],[1,2,4,5,7]]:[[0,1,2,3],[4,5,6,7]];
+ $('alloc').innerHTML=groups.map((g,j)=>'<div class="barlabel">W'+(j+1)+' · lists '+g.join(', ')+'<b>'+g.reduce((s,id)=>s+sizes[id],0)+'K</b></div><div class="rail chunks">'+g.map(id=>'<span class="'+(j?'alt':'')+'" style="width:'+sizes[id]/10+'%">'+(sizes[id]>=60?'C'+id:'')+'</span>').join('')+'</div>').join('');
+ $('allocText').textContent=i?'Place the largest remaining list on the lighter worker. This example reaches an even split.':'Four lists each, but one worker stores 88% of the rows.'
+});
+const routing=[[42,1,2100],[981,2,1850],[17,1,2400],[320,2,1900],[821,2,2200],[712,1,1550]];
+slider('probe',n=>{
+ $('pcount').textContent=n+' of 6';
+ $('chips').innerHTML=routing.map(([v,w],i)=>'<span class="'+(i<n?'w'+w:'off')+'">'+v+'</span>').join('');
+ let count=0,active=0;
+ for(let j=1;j<=2;j++){
+ const selected=routing.slice(0,n).filter(d=>d[1]===j);
+ const size=selected.reduce((s,d)=>s+d[2],0);
+ $('ids'+j).textContent=selected.map(d=>d[0]).join(' + ')||'No lists';
+ $('b'+j).style.width=size/6050*100+'%';
+ $('w'+j).textContent=size?fmt(size)+' vectors':'Idle';
+ count+=size;if(size)active++;
+ }
+ $('total').textContent=fmt(count)+' vectors scanned · '+active+' request'+(active>1?'s':'')+' · up to '+active*10+' pairs returned';
+});
+slider('budget',e=>{
+ const n=2**e,f=n/4096,v=f*8841823;
+ $('lists').textContent=fmt(n)+(n===1?' list':' lists');
+ $('budget').setAttribute('aria-valuetext',$('lists').textContent);
+ const rows=Math.floor(n/128),rem=n%128;
+ $('listGrid').innerHTML='<defs><pattern id="squares" patternUnits="userSpaceOnUse" width="5" height="5"><rect width="4" height="4" fill="#cbdad4"/></pattern><pattern id="on" patternUnits="userSpaceOnUse" width="5" height="5"><rect width="4" height="4" fill="#007666"/></pattern></defs><rect width="640" height="160" fill="url(#squares)"/><path d="M0 0H640V'+rows*5+'H'+rem*5+'v5H0Z" fill="url(#on)"/>';
+ $('summary').innerHTML='<div><b>'+fmt(Math.round(v))+'</b>vectors</div><div><b>'+fmt(f*100)+'%</b>of corpus</div><div><b>'+fmt(Math.round(v*1536/1e5)/10)+'</b>MB scanned</div>';
+});
+$('memory').innerHTML=bar('Arithmetic',13.6,272,' ms')+bar('Read vectors',272,272,' ms',true);
+$('slow').innerHTML=[75,80,70,140].map((v,i)=>bar('W'+(i+1),v,140,' ms',i===3)).join('');
+for(const id of ['strong','weak'])$(id).innerHTML=[1,2,4].map(n=>'<div class="barlabel">'+n+' worker'+(n>1?'s':'')+'<b>'+(id==='weak'?n*2:8)+'M total</b></div><div class="rail chunks">'+Array.from({length:n},(_,i)=>'<span class="'+(i%2?'alt':'')+'" style="width:'+(id==='weak'?25:100/n)+'%">'+(id==='weak'?2:8/n)+'M</span>').join('')+'</div>').join('');
+const pilot=[['FAISS Flat',36.6,874,1,.829],['FAISS IVF · 1,024 / 64',2.29,559,.938,.793],['Spark IVF · 1,024 / 64',2.17,560,.938,.792],['FAISS IVF · 4,096 / 128',1.33,1100,.937,.794],['Spark IVF · 4,096 / 128',1.33,1103,.939,.794]];
+switches('measure',i=>{
+ $('pilotBars').innerHTML=pilot.map(d=>bar(d[0],d[i+1],[36.6,1103,1,1][i],[' ms',' QPS','',''][i],d[0].startsWith('Spark'))).join('');
+ $('pilotText').textContent=['Median latency · One thread. Shorter is faster.','Throughput · Eight threads. Longer bars mean more queries per second.','Top-10 overlap with exhaustive search. A score of 1 means identical sets.','Recall@10 against labeled passages. Even a perfect vector scan can miss relevant text.'][i];
+});
+document.querySelectorAll('[data-cells]').forEach(el=>{
+ const n=el.dataset.cells.split(',');el.innerHTML='<div class="cells">'+n.map((k,j)=>'<span>'+Array.from({length:16/n.length},(_,i)=>'<i class="'+(i<+k?'on':'')+(j?' alt':'')+'"></i>').join('')+'</span>').join('')+'</div>'+el.textContent;
+});
+$('overlap').innerHTML='<i></i>'.repeat(8)+'<i class="miss"></i>'.repeat(2);
+$('recall').innerHTML='<i></i><i></i><i class="miss"></i>';
+switches('layouts',i=>{
+ const layouts=[[['0a','1a','2a','3a'],['0b','1b','2b','3b']],[['0','1'],['2','3']],[['0','1a','3'],['2','1b','3']]];
+ $('owners').innerHTML=layouts[i].map((ids,j)=>'Worker '+(j+1)+'<div class="boxes">'+ids.map(id=>'<span class="w'+(j+1)+'">'+id+'</span>').join('')+'</div>').join('');
+ $('placement').textContent=['Each machine keeps local fragments. No global redistribution of vectors, but every query visits both.','Our baseline. One owner per list. A query for lists 0 and 1 can stay on worker 1.','Split list 1 and replicate list 3. Route to just one copy of 3 and both fragments of 1.'][i];
+},1);
+switches('outlier',i=>{
+ const R=i?32:81;
+ let svg=circle(88,108,80,'#cce8dc','stroke="#08776b" stroke-width="1.6"')+circle(232,108,R,'#edaa5440','stroke="#b75c16" stroke-width="1.6"')+line(88,108,232,108,'#597678')+circle(88,108,5,teal)+txt(81,99,'Q')+diamond(232,108,gold);
+ for(const [x,y] of [[200,108],[220,95],[250,128],[238,82],[242,114],[222,129],[251,96],[252,109]])svg+=circle(x,y,3,rust);
+ svg+=circle(151,108,5,i?'#783884':rust)+txt(120,141,i?'separate':'outlier')+line(151,116,151,128,'#77432d')+txt(50,207,'r = 0.50')+txt(201,207,i?'R = 0.20':'R ≈ 0.51');
+ $('balls').innerHTML=svg;
+ $('verdict').textContent=i?'Skip the main list':'The circles overlap';
+ $('proof').textContent=i?'0.90 − 0.20 = 0.70. Even the closest possible member is farther than 0.50. Check the outlier separately.':'0.90 − 0.51 ≈ 0.39. The list may contain a passage closer than 0.50. The bound cannot rule it out.';
+});
+const links=[...document.querySelectorAll('nav a')];
+function highlight(){const active=links.filter(a=>$(a.hash.slice(1)).getBoundingClientRect().top<=100).at(-1)||links[0];for(const a of links)if(a===active)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')}
+window.addEventListener('scroll',highlight,{passive:true});highlight();
+$('all').onclick=()=>{const open=$('all').textContent.startsWith('Expand');document.querySelectorAll('details').forEach(d=>d.open=open);$('all').textContent=open?'Collapse all notes':'Expand all notes'};
+const stagesTable = [...document.querySelectorAll('#roadmap .notes tbody tr')];
+switches('phases',i=>{
+  const row=stagesTable[i].cells;
+  $('make').textContent=row[1].textContent;
+  $('check').textContent=row[2].textContent;
+});
+let runningWorkers=2;
+function cloudEstimate(){
+  const hours=Number($('hours').value);
+  const rate=0.06701142+runningWorkers*0.18079932;
+  $('hourly').textContent='$'+rate.toFixed(2);
+  $('duration').textContent=hours+' h';
+  $('cost').textContent='$'+(rate*hours).toFixed(2);
+}
+function connectWorkers(){
+  const row=$('workerNodes');
+  row.style.setProperty('--inset',((row.clientWidth - (row.lastElementChild.offsetLeft-row.firstElementChild.offsetLeft))/2)+'px');
+}
+switches('workers',i=>{
+  const n=runningWorkers=2**i;
+  $('workerNodes').innerHTML=Array.from({length:n},(_,j)=>'<span>W'+(j+1)+'</span>').join('');
+  connectWorkers();
+  $('workerInfo').textContent='Each worker · 4 vCPUs · 32 GiB · ≈ '+(8841823/n/1e6).toFixed(2)+'M passages if balanced';
+  $('capacity').innerHTML='<div><b>'+(n+1)+'</b>VMs</div><div><b>'+(2+4*n)+'</b>total vCPUs</div><div><b>'+(8+32*n)+' GiB</b>total RAM</div>';
+  cloudEstimate();
+},1);
+window.addEventListener('resize',connectWorkers);
+$('hours').oninput=cloudEstimate;
+</script></body></html>
