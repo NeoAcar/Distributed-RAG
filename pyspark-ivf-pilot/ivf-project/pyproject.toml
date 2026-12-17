@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ivf"
+version = "0.1.0"
+description = "Spark-built IVF-Flat index for RAG (YZV411E term project)"
+requires-python = ">=3.10"
+dependencies = ["numpy", "pyarrow", "pyyaml", "psutil"]
+
+[project.optional-dependencies]
+spark = ["pyspark==3.5.3"]
+embed = ["torch", "sentence-transformers"]
+faiss = ["faiss-cpu"]
+dev = ["pytest", "huggingface_hub"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

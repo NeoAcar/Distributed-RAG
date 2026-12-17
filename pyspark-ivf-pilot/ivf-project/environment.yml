@@ -1,0 +1,23 @@
+# conda env create -f environment.yml
+# PySpark is pinned to the Spark line of the Dataproc 2.2 image (Spark 3.5.x).
+# Confirm the image's exact version before the first cluster run and adjust if needed.
+name: bda
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - openjdk=11   # same major version as Dataproc 2.2; Java 17 failed to start Spark on Windows here
+  - pip
+  - pip:
+      - pyspark==3.5.3
+      - pyarrow
+      - numpy
+      - pandas
+      - pyyaml
+      - psutil
+      - pytest
+      - huggingface_hub
+      # Needed only on the machines that embed or run baselines:
+      # - torch            (install the CUDA build from https://pytorch.org)
+      # - sentence-transformers
+      # - faiss-cpu

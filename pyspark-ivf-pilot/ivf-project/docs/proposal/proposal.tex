@@ -1,0 +1,45 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{0pt}{6pt}{2pt}{\normalfont\normalsize\bfseries}}
+\makeatother
+\pagestyle{plain}
+\begin{document}
+\begin{center}
+{\normalsize YZV411E -- Big Data Analytics Project Proposal}\\[4pt]
+{\large\bfseries Spark-Based IVF Index Construction for RAG}\\[6pt]
+{\small \begin{tabular}{ll} Ömer Faruk San & 150220307\\ Mustafa Kerem Bulut & 150220303\\ Mehmet Emin Acar & 150220316\end{tabular}}
+\end{center}
+\section*{Abstract}
+Retrieval-augmented generation (RAG) over millions of passages requires an index that can find relevant vectors without scanning every vector for each query. We propose using Apache Spark MLlib KMeans to assign passage embeddings to IVF inverted lists. At query time, the system will select nearby clusters and exactly score vectors in those lists. We will compare this Spark-built IVF-Flat index with exact search and measure indexing cost, query speed, and retrieval quality.
+\section{Project Aim and Motivation}
+The project addresses the work required to organize and search a large passage collection. Databricks describes Spark-based large-scale index construction separately from query serving [1]. We will apply the same separation on a single workstation: Spark will build the clustered index offline, and a small retrieval component will search the resulting lists at query time. The selected benchmark already provides passages, so data cleaning will be limited to a quality audit rather than presented as the main contribution.
+
+We will audit passage IDs and text fields and report any missing or empty values and exact duplicate passages found. Spark MLlib KMeans will learn coarse cluster centers from normalized embeddings and assign passage vectors to clusters in parallel. The resulting IVF inverted lists will be written as partitioned files. At query time, we will find the nearest centers and compute exact similarities only within the selected lists. We will measure benefits against exact search rather than assume a speedup at every scale.
+\section{Data}
+We will use BEIR/MS MARCO [2], containing approximately 8.8 million English passages with identifiers, titles, and text. The corpus Parquet file is approximately 1.63 GB, exceeding the 1 GB requirement without replication. At 384 dimensions, float32 embeddings alone would occupy about 12.7 GiB; this is a size estimate, not a measured result. Queries and relevance labels will support retrieval evaluation. Since records are already passages, additional text splitting is unnecessary. Original identifiers will link vectors, index lists, and source text throughout the pipeline.
+\section{Tools and Frameworks}
+PySpark DataFrames and Spark MLlib KMeans in local mode [4, 5] will read the benchmark, audit its fields, cluster normalized embeddings, and write IVF inverted lists as partitioned files. Spark will assign the embedding collection to coarse clusters without collecting it into one driver-side array. A batched Python path will provide a single-machine baseline for index construction. Embeddings will be generated in bounded batches on one GPU and saved with passage IDs; the encoder will be selected during the pilot. No Hadoop cluster or managed Databricks service is required.
+
+\newpage
+FAISS CPU \texttt{IndexFlatIP} will provide an exact-search reference [3]. For the Spark-built IVF-Flat index, vectors remain uncompressed in their cluster lists; search work is reduced by scanning only selected lists, while memory still grows with corpus size. The number of selected clusters will be tuned on validation queries. A small RAG demonstration will pass retrieved passages to an answer-generation model and show their IDs as sources.
+\section{Expected Outcomes and Evaluation}
+We will report input, invalid, and duplicate record counts, then compare Spark index construction with a batched single-machine baseline on feasible subsets. KMeans comparisons will use the same records, cluster count, and distance metric. Runs will use one, two, and four local Spark worker threads where feasible. Measurements will include build time, passages per second, peak RAM, and disk usage across increasing corpus fractions; Spark startup and file-writing costs will be included. Cluster assignments must cover each valid passage exactly once and preserve its ID.
+
+The retrieval comparison will reuse the same embeddings and fixed queries for exact Flat and IVF-Flat. We will vary the number of searched clusters and measure query latency, queries per second, top-10 overlap with exact search, and Recall@10 against relevance labels. Feasible subsets will support baseline timings, with projections distinguished from measurements. Spark overhead may outweigh parallelism at smaller scales; local execution will not be presented as multi-machine scaling.
+\section{Progress Plan}
+We will first validate the data and pilot local Spark execution on a laptop, targeting roughly eight to ten CPU cores and four to six GB of GPU memory. The pilot will select the embedding model and library, cluster count, partition and batch sizes, and runtime budget. If necessary, we will use a genuine subset exceeding 1 GB and report its size. By 18 December, we plan to complete Spark-based cluster assignment, the exact baseline, correctness checks, and initial measurements. Final work covers scale and retrieval experiments, the demonstration, and the report.
+\par\vspace{4pt}
+{\footnotesize\textbf{References}\par
+[1] Databricks, \href{https://www.databricks.com/blog/decoupled-design-billion-scale-vector-search}{Decoupled by Design: Billion-Scale AI Search}.\par
+[2] \href{https://huggingface.co/datasets/BeIR/msmarco}{BEIR/MS MARCO corpus and queries}.\quad
+[3] \href{https://github.com/facebookresearch/faiss/wiki/Faiss-indexes}{FAISS Index Types}.
+[4] \href{https://spark.apache.org/docs/latest/sql-programming-guide.html}{Apache Spark SQL and DataFrames Guide}.
+[5] \href{https://spark.apache.org/docs/latest/ml-clustering.html}{Spark MLlib Clustering}.}
+\end{document}

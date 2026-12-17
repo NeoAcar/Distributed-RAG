@@ -1,0 +1,133 @@
+
+== audit (full corpus, local[8])
+   rows_in: 8841823
+   missing_id: 0
+   empty_text: 0
+   duplicate_id_groups: 0
+   duplicate_text_groups: 162
+   duplicate_text_extra_rows: 162
+   words_mean: 56.25
+   words_p50: 50
+   words_p95: 102
+   words_p99: 126
+   words_max: 362
+   total_chars: 2969059106
+
+== audit clean write
+   seconds: 10.377
+
+== audit thread scaling
+   1 threads: 157.22 ± 1.88 (n=3) s, speed-up 1.00x
+   2 threads: 87.33 ± 1.24 (n=3) s, speed-up 1.80x
+   4 threads: 53.11 ± 0.31 (n=3) s, speed-up 2.96x
+   8 threads: 37.04 ± 0.44 (n=3) s, speed-up 4.24x
+   16 threads: 32.82 ± 0.07 (n=3) s, speed-up 4.79x
+
+== load RAM (full corpus / 1M vectors)
+   arrow: data 3256.1 MB, process peak 5923.8 MB, rss after 5927.8 MB
+   pandas: data 3256.1 MB, process peak 5893.1 MB, rss after 5409.1 MB
+   vectors: data 1535.3 MB, process peak 3270.0 MB, rss after 3249.8 MB
+
+== subsets
+   pilot: rows 100416, relevant 7433/7433
+   1m: rows 999574, relevant 7433/7433
+
+== embedding
+   msmarco-MiniLM-L6-cos-v5 corpus-pilot: 100416 rows in 22.3 s = 4503.0 rows/s
+   all-MiniLM-L6-v2 corpus-pilot: 100416 rows in 22.217 s = 4519.8 rows/s
+   msmarco-MiniLM-L6-cos-v5 corpus-1m: 999574 rows in 222.619 s = 4490.1 rows/s
+   all-MiniLM-L6-v2 corpus-1m: 999574 rows in 222.287 s = 4496.8 rows/s
+
+== pilot encoder comparison (100k, exact)
+   msmarco-MiniLM-L6-cos-v5: {'recall_at_10': 0.9412, 'mrr_at_10': 0.8261}
+   all-MiniLM-L6-v2: {'recall_at_10': 0.9565, 'mrr_at_10': 0.8357}
+
+== encoder comparison (1M, exact)
+   results: {'sentence-transformers/msmarco-MiniLM-L6-cos-v5': {'recall_at_10': 0.8202, 'mrr_at_10': 0.6027, 'queries': 6980, 'corpus': 999574}, 'sentence-transformers/all-MiniLM-L6-v2': {'recall_at_10': 0.8289, 'mrr_at_10': 0.5957, 'queries': 6980, 'corpus': 999574}}
+   paired: {'recall_at_10': {'mean_diff_second_minus_first': 0.0087, 'ci95': [0.001, 0.0165]}, 'mrr_at_10': {'mean_diff_second_minus_first': -0.007, 'ci95': [-0.0144, 0.0004]}}
+
+== KMeans fit k=1024 engine=mllib rows_train=261874
+   iterations: 20
+   seconds: 314.171
+   seconds_per_iteration: 15.707
+   training_cost: 183319.79019207478
+   clusters_empty: 0
+   cluster_min: 35
+   cluster_max: 691
+
+== KMeans fit k=1024 engine=mllib rows_train=261874
+   iterations: 5
+   seconds: 85.105
+   seconds_per_iteration: 17.015
+   training_cost: 186483.59388311295
+   clusters_empty: 0
+   cluster_min: 36
+   cluster_max: 811
+
+== KMeans fit k=1024 engine=arrow rows_train=261874
+   iterations: 20
+   seconds: 25.766
+   seconds_per_iteration: 1.25
+   training_cost: 183322.383
+   clusters_empty: 0
+   cluster_min: 27
+   cluster_max: 703
+
+== KMeans fit k=4096 engine=arrow rows_train=999574
+   iterations: 20
+   seconds: 191.636
+   seconds_per_iteration: 9.484
+   training_cost: 625759.043
+   clusters_empty: 0
+   cluster_min: 13
+   cluster_max: 834
+
+== assign noop k=1024 mllib
+   runs: [71.78, 67.14, 70.69]
+   warm mean (runs 2..): 68.92 ± 2.51 (n=2)
+
+== assign noop k=1024 arrow
+   runs: [8.49, 3.97, 3.94]
+   warm mean (runs 2..): 3.95 ± 0.02 (n=2)
+
+== variant agreement
+   agreement: 1.0
+   different: 0
+   rows: 999574
+   lists_write /home/mkb/ivf-data/index/all-MiniLM-L6-v2-1m/k=1024/lists 999574 11.191
+   lists_write /home/mkb/ivf-data/index/all-MiniLM-L6-v2-1m-arrow/k=1024/lists 999574 10.542
+   lists_write /home/mkb/ivf-data/index/all-MiniLM-L6-v2-1m/k=4096/lists 999574 10.659
+   manifest k 1024 variant arrow {'imbalance': 1.1374, 'list_min': 120, 'list_max': 2725, 'list_p50': 940, 'lists_nonempty': 1024, 'disk_mb': 1554.3}
+   manifest k 1024 variant arrow {'imbalance': 1.1379, 'list_min': 61, 'list_max': 2856, 'list_p50': 939, 'lists_nonempty': 1024, 'disk_mb': 1554.3}
+   manifest k 4096 variant arrow {'imbalance': 1.1484, 'list_min': 13, 'list_max': 822, 'list_p50': 236, 'lists_nonempty': 4096, 'disk_mb': 1554.6}
+
+== single-machine NumPy KMeans
+   iterations: 20
+   seconds: 20.865
+   seconds_per_iteration: 1.04
+   training_cost: 183328.783
+   single_load 3.449 s
+   single_assign 1.716 s
+   single_lists 3.963 s
+   build exact {'seconds': 1.187, 'index_mb': 1535.3}
+   build faiss {'k': 1024, 'seconds': 9.92, 'index_mb': 1544.9, 'rows_train': 261874}
+   build faiss {'k': 4096, 'seconds': 96.866, 'index_mb': 1549.7, 'rows_train': 999574}
+   build spark {'k': 1024, 'seconds': 4.08, 'index_mb': 1544.9}
+   build single {'k': 1024, 'seconds': 3.804, 'index_mb': 1544.9}
+   build spark_arrow {'k': 1024, 'seconds': 2.731, 'index_mb': 1544.9}
+   build spark_arrow {'k': 4096, 'seconds': 2.746, 'index_mb': 1549.7}
+   build hnsw {'seconds': 205.583, 'index_mb': 1807.4}
+
+== standalone 1 worker(s)
+   audit: [55.7, 48.7, 48.9]
+   assign: [12.6, 7.0, 7.1]
+   kmeans_load: [8.4, 8.4, 8.2]
+   kmeans_fit: [19.4, 19.3, 19.3]
+   kmeans_save: [1.3, 1.3, 1.3]
+
+== standalone 2 worker(s)
+   audit: [39.8, 33.7, 32.8]
+   assign: [13.2, 6.0, 5.7]
+   kmeans_load: [9.2, 9.3, 9.0]
+   kmeans_fit: [15.3, 15.4, 15.0]
+   kmeans_save: [1.6, 1.5, 1.7]

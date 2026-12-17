@@ -1,0 +1,127 @@
+% Two-page IEEE progress report (strict limit). Compile: tectonic -X compile progress_report.tex
+% Every number comes from the metric logs; see collect_numbers.py (prints all of them).
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\renewcommand{\arraystretch}{1.0}
+
+\begin{document}
+\title{Progress Report: Distributed Spark IVF Index Construction for RAG}
+\author{%
+\IEEEauthorblockN{\"Omer Faruk San}\IEEEauthorblockA{150220307}
+\and
+\IEEEauthorblockN{Mustafa Kerem Bulut}\IEEEauthorblockA{150220303}
+\and
+\IEEEauthorblockN{Mehmet Emin Acar}\IEEEauthorblockA{150220316}}
+\maketitle
+
+\begin{abstract}
+We build an IVF-Flat vector index for retrieval-augmented generation over the 8.8M-passage MS MARCO corpus with Apache Spark and compare it with FAISS. The data audit, an embedding pilot, the Spark build pipeline and a first end-to-end comparison (exact, IVF-Flat, HNSW and our Spark-built index) on a 1M-passage subset are finished on one machine. The Spark-built index matches FAISS's own IVF at every tested setting (top-10 overlap within 0.5 points). The three-node cluster run on the full corpus is planned. The three comments on the proposal are addressed explicitly.
+\end{abstract}
+
+\section{Goal and TA Comments}
+Spark MLlib KMeans learns coarse centroids, every passage vector is assigned to its nearest centroid, and the resulting lists are written as partitioned files; a query scans only the lists near it \cite{databricks,faiss}. The plan follows the proposal: a three-node Spark Standalone cluster (one driver/master, two workers) \cite{standalone}, FAISS Flat, IVF-Flat and HNSW baselines \cite{faiss,faissidx,hnsw}. TA comments: \emph{(1) multi-node run in the main plan:} it is the main experiment; the audit, KMeans and assignment jobs already run on a Standalone cluster of separate worker processes, so far on one machine (Sec.~\ref{sec:standalone}). \emph{(2) FAISS baseline:} \texttt{IndexIVFFlat} with the same \emph{nlist}, sample and metric, plus exact search and HNSW (Sec.~\ref{sec:retrieval}). \emph{(3) Links:} see the references.
+
+\section{Work Completed}
+\subsection{Data Audit}
+A Spark job audits the BEIR MS MARCO corpus \cite{beir,msmarco}: 8{,}841{,}823 passages (1.63\,GB Parquet), no missing IDs, empty texts or duplicate IDs; 162 passages repeat another one exactly (kept, because the labels refer to IDs). Passages have 56 words on average (median 50, maximum 362). The counting job takes 37.0\,s on 8 threads and 157\,s on one (Fig.~\ref{fig:results}a: 4.2$\times$ at 8 threads, 4.8$\times$ at 16). \emph{RAM:} the corpus in memory (Arrow or pandas) holds 3.3\,GB with a 5.9\,GB peak while loading; vectors of 1M passages (384-d, float32) take 1.54\,GB, i.e.\ 13.6\,GB for the full corpus (estimate).
+
+\subsection{Embedding}
+The encoder runs on one laptop GPU (RTX 4070, fp16, 128 tokens) at about 4{,}500 passages/s including Parquet writing, so the full corpus should take about 33 minutes (extrapolated). Two 384-d MiniLM models \cite{sbert,minilm} were compared with exact search: on 100k passages Recall@10 is 0.956 (\texttt{all-MiniLM-L6-v2} \cite{model}) versus 0.941 (\texttt{msmarco-MiniLM-L6-cos-v5}), on 1M passages 0.829 versus 0.820 (paired 95\% interval of the difference: 0.1--1.7 points); MRR@10 on 1M is 0.596 versus 0.603 (no significant difference). We use the first model. The relevant passages lie late in the corpus (only 3.4\% of the 6{,}980 dev queries have one in the first million), so prefix subsets are useless for recall. Our subsets are a hash-based random sample plus all 7{,}433 dev-relevant passages; recall on them is therefore higher than it will be on the full corpus.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_results.pdf}
+\vspace{-6mm}
+\caption{Measured results (8-core laptop, 16 threads; error bars: standard deviation). (a) Audit speed-up (3 runs per point). (b) The same jobs on a Spark Standalone cluster of 1 or 2 worker processes (4 cores each) on \emph{one machine}; warm runs; not multi-node. (c) Top-10 overlap with exact search versus throughput.}
+\label{fig:results}
+\end{figure*}
+
+\subsection{Spark Index Build}
+Training, assignment and list writing (plus a manifest) are implemented; all 35 unit tests pass. On the 1M subset (999{,}574 passages, $k{=}1024$, 8 cores) KMeans trains on 261{,}874 vectors (256 per centroid, as FAISS does) for 20 iterations (Table~\ref{tab:build}). MLlib \cite{mllib} computes distances vector by vector in the JVM: 15.7\,s per iteration (17.0\,s with its block solver). A second engine that multiplies each Arrow batch by all centroids with one BLAS product (\texttt{mapInArrow}) needs 1.25\,s per iteration (12$\times$ faster) with the same training cost. Replacing MLlib's \texttt{transform} by the same idea makes assignment 17$\times$ faster with identical clusters for all 999{,}574 vectors. The NumPy reference on one machine is faster still (KMeans by a factor of 1.2, assignment by 2.3), so Spark does not win on one node; its benefit has to come from several machines and data larger than memory. The lists (8 sorted Parquet shards, 1.55\,GB) hold every ID exactly once (checked), no cluster is empty, and the list imbalance is 1.14.
+
+\begin{table}[t]
+\centering
+\caption{Building the $k{=}1024$ index on 999{,}574 vectors (8 cores). Assignment: warm runs, reading vectors from Parquet; NumPy holds them in memory (loading: 3.4\,s, not included).}
+\label{tab:build}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrr}
+\toprule
+ & Spark MLlib & Spark Arrow & NumPy \\
+\midrule
+KMeans, 20 iterations (s) & 314 & 25.8 & 20.9 \\
+Training cost & 183{,}320 & 183{,}322 & 183{,}329 \\
+Assignment of all vectors (s) & 68.9 & 3.95 & 1.7 \\
+Writing sorted lists (s) & 11.2 & 10.5 & 4.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Retrieval Baselines}\label{sec:retrieval}
+All indexes hold the same 999{,}574 unit vectors (L2 metric; inner product for Flat); 6{,}980 dev queries are used. Table~\ref{tab:results} shows selected settings, Fig.~\ref{fig:results}c the full sweep. Our lists, loaded into FAISS's \texttt{IndexIVFFlat} (same scanner), give the same quality as FAISS's own clustering at every \emph{nprobe} (overlap differs by at most 0.5 points, Recall@10 by at most 1.1), also at $k{=}4096$. IVF scanning is limited by memory bandwidth here (at \emph{nprobe} 128 eight threads give 1.2$\times$ the rate of one); HNSW reaches overlap 0.94 at 37k QPS versus 0.56k for IVF, but takes 206\,s and 17\% more space to build.
+
+\begin{table}[t]
+\centering
+\caption{Retrieval on 999{,}574 passages (selected settings). Overlap: share of exact top-10 found. Latency: 1 thread, median; QPS: 8 threads. Build: training + add (FAISS); KMeans + assignment + list writing (Spark). Flat recall is the encoder's upper bound.}
+\label{tab:results}
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+Index (setting) & Build & Size & Recall & Over- & p50 & QPS \\
+ & (s) & (GB) & @10 & lap & (ms) & \\
+\midrule
+Exact Flat & 1.2 & 1.54 & 0.829 & 1.000 & 36.6 & 874 \\
+FAISS IVF, $k{=}1024$, \emph{nprobe}\,64 & 9.9 & 1.54 & 0.793 & 0.938 & 2.29 & 559 \\
+Spark IVF, $k{=}1024$, \emph{nprobe}\,64 & 50 & 1.55 & 0.792 & 0.938 & 2.17 & 560 \\
+FAISS IVF, $k{=}4096$, \emph{nprobe}\,128 & 96.9 & 1.55 & 0.794 & 0.937 & 1.33 & 1{,}100 \\
+Spark IVF, $k{=}4096$, \emph{nprobe}\,128 & 219 & 1.55 & 0.794 & 0.939 & 1.33 & 1{,}103 \\
+HNSW, \emph{efSearch} 16 & 206 & 1.81 & 0.793 & 0.939 & 0.11 & 37{,}257 \\
+HNSW, \emph{efSearch} 64 & 206 & 1.81 & 0.820 & 0.986 & 0.32 & 13{,}315 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Standalone Test on One Machine}\label{sec:standalone}
+The unchanged jobs ran on a Standalone cluster of 1 and 2 worker processes of 4 cores each (same data, partitions and parameters; Fig.~\ref{fig:results}b). Warm runs: audit 48.8 to 33.3\,s (1.47$\times$), assignment (1M, $k{=}1024$) 7.05 to 5.9\,s (1.20$\times$), KMeans ($k{=}256$) 19.4 to 15.2\,s (1.27$\times$). Both processes share one CPU and memory bus, so this only shows that the pipeline runs on a real cluster manager; speed-up across nodes is measured on the three-node cluster (Sec.~\ref{sec:planned}).
+
+\section{Work in Progress}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \emph{Three-node cluster.} Setting up the three machines, their network and the shared storage the jobs need; the jobs already run against a Standalone master with separate worker processes (Sec.~\ref{sec:standalone}).
+\item \emph{Full-corpus embedding} of all 8.84M passages with the chosen encoder (about 13.6\,GB of vectors).
+\item \emph{Query tuning.} Choosing \emph{nprobe} and \emph{efSearch} on a held-out half of the dev queries; the sweeps at $k{=}1024$ and $4096$ on 1M are done.
+\item \emph{Searcher and demo.} An out-of-core searcher that loads only the probed lists, and a small RAG demonstration that shows passage IDs as sources.
+\end{itemize}
+
+\section{Planned Work}\label{sec:planned}
+Until the final report (finals week): (1) build the index on 10/25/50/100\% of the full corpus on the three-node cluster with one and two workers (several repeats), measuring build time, passages/s, peak memory and disk, against the single-machine reference; (2) evaluate retrieval on the full corpus with Flat, IVF, HNSW (if memory permits) and the Spark-built index, with settings fixed on validation queries and reported on held-out ones; (3) compute exact ground truth and batch IVF search in Spark; (4) finish the searcher and RAG demonstration; (5) the final four-page report and presentation.
+
+\section*{Acknowledgment}
+An AI coding assistant (Claude, Anthropic) was used to implement and run the experiments and to draft this report; the team is responsible for its content. All numbers come from logged runs; the commands are in the project README.
+
+\bibliographystyle{IEEEtran}
+\begin{thebibliography}{9}
+\footnotesize
+\setlength{\itemsep}{0pt}
+\bibitem{databricks} Databricks, ``Decoupled by Design: Billion-Scale Vector Search,'' \url{https://www.databricks.com/blog/decoupled-design-billion-scale-vector-search}.
+\bibitem{faiss} J. Johnson, M. Douze, H. J\'egou, ``Billion-scale similarity search with GPUs,'' \url{https://arxiv.org/abs/1702.08734}; M. Douze \emph{et al.}, ``The FAISS library,'' \url{https://arxiv.org/abs/2401.08281}.
+\bibitem{standalone} Spark Standalone, \url{https://spark.apache.org/docs/latest/spark-standalone.html}; Spark SQL, \url{https://spark.apache.org/docs/latest/sql-programming-guide.html}.
+\bibitem{faissidx} FAISS wiki, \url{https://github.com/facebookresearch/faiss/wiki/Faiss-indexes}.
+\bibitem{hnsw} Y. Malkov, D. Yashunin, HNSW, \url{https://arxiv.org/abs/1603.09320}.
+\bibitem{beir} N. Thakur \emph{et al.}, BEIR, \url{https://arxiv.org/abs/2104.08663}; data \url{https://huggingface.co/datasets/BeIR/msmarco}, labels \url{https://huggingface.co/datasets/BeIR/msmarco-qrels}.
+\bibitem{msmarco} MS MARCO, \url{https://arxiv.org/abs/1611.09268}.
+\bibitem{sbert} N. Reimers, I. Gurevych, Sentence-BERT, \url{https://arxiv.org/abs/1908.10084}.
+\bibitem{minilm} W. Wang \emph{et al.}, MiniLM, \url{https://arxiv.org/abs/2002.10957}.
+\bibitem{model} \url{https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}.
+\bibitem{mllib} Spark MLlib clustering, \url{https://spark.apache.org/docs/latest/ml-clustering.html}.
+\end{thebibliography}
+
+\end{document}

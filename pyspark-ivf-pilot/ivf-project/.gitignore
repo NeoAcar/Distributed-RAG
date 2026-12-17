@@ -1,0 +1,15 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+dist/
+data/
+logs/
+*.parquet
+*.npy
+spark-warehouse/
+metastore_db/
+derby.log
+.ipynb_checkpoints/
+report/**/*.aux
+report/**/*.log
+report/**/*.out

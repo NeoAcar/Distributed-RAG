@@ -1,0 +1,28 @@
+# Experiment parameters. Paths are derived from --data-root (see src/ivf/paths.py),
+# which may be a local directory or a gs:// URI.
+
+embedding:
+  model: sentence-transformers/all-MiniLM-L6-v2   # chosen after the pilot (Recall@10 on 1M: 0.829 vs 0.820 for msmarco-MiniLM-L6-cos-v5)
+  dim: 384
+  max_seq_length: 128
+  batch_size: 256
+  shard_rows: 100000
+
+kmeans:
+  k: 4096
+  train_sample: 1000000
+  max_iter: 20
+  init_mode: random
+  seed: 42
+
+index:
+  list_shards: 64
+
+eval:
+  nprobe: [1, 2, 4, 8, 16, 32, 64, 128]
+  top_k: 10
+  gt_k: 100
+  qrels_split: dev
+
+audit:
+  output_partitions: 32
