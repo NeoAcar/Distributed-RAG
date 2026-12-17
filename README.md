@@ -1,6 +1,6 @@
 # Distributed IVF-Flat for RAG
 
-[Interactive report](REPORT.html) · [Report PDF](REPORT.pdf) · [Visual presentation](PRESENTATION.html) · [Presentation](SLIDES.html) · [Slides PDF](SLIDES.pdf) · [Cloud methods](CLOUD.md) · [Illustrated guide](PROJECT_GUIDE.html)
+[IEEE final report (4 pages)](report/final_report.pdf) · [Interactive report](REPORT.html) · [Report PDF](REPORT.pdf) · [Visual presentation](PRESENTATION.html) · [Presentation](SLIDES.html) · [Slides PDF](SLIDES.pdf) · [Cloud methods](CLOUD.md) · [Illustrated guide](PROJECT_GUIDE.html)
 
 We indexed **all 8,841,823 MS MARCO passages** and evaluated the same 64 held-out queries on Google Compute Engine. The cluster comprised one e2-standard-8 coordinator and eight e2-highmem-2 worker VMs. The first eight-worker run at 64 probes scored 575,899 passages per query on average, recovered **621 of 640** exact top-ten neighbors and took **23.78 ms** at p95. Recall against the human relevance judgments was 55.47%.
 
