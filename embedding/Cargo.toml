@@ -1,0 +1,20 @@
+[package]
+name = "distrag-embed"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+base64 = "0.22"
+sha2 = "0.10"
+arrow-array = "54.3.1"
+parquet = { version="54.3.1", default-features=false, features=["arrow","snap","zstd"] }
+tokenizers = { version="0.22", default-features=false, features=["fancy-regex"] }
+ureq = { version="3", default-features=false, features=["rustls","gzip"] }
+fs2 = "0.4"
+
+[profile.dev]
+debug = 0
+[profile.dev.package.tokenizers]
+opt-level = 2

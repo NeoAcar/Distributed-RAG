@@ -1,0 +1,21 @@
+{
+  "mode": "numpy",
+  "load_s": 0.24579406100008327,
+  "train_s": 0.1359442749999289,
+  "assign_s": 0.015297915000019202,
+  "write_s": 0.06420112400007838,
+  "sample": 10000,
+  "iterations": 5,
+  "seed": 411,
+  "total_s": 0.4612434650000523,
+  "rows": 10000,
+  "nlist": 128,
+  "workers": 2,
+  "version": "cc3a4bb828989adf18843bcd90e8e0fc78e81503a8ab7ae25ab0e802e17d91f6",
+  "counts": [
+    5005,
+    4995
+  ],
+  "bytes": 15440512,
+  "driver_tree_peak_rss_bytes": 261173248
+}

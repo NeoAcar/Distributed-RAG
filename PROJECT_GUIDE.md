@@ -1,7 +1,9 @@
 # Distributed vector search for RAG
 
-**YZV411E · Big Data Analytics · Team guide · 16 December 2026**  
+**YZV411E · Big Data Analytics · Team guide · 17 December 2026**
 Submission deadline **22 December 2026**.
+[Measured results](REPORT.html) · [Print report](REPORT.pdf) · [Run the project](README.md) · [Presentation](SLIDES.html)
+
 
 > **Can more workers find better passages in the same amount of time?** Adding workers might let us search more clusters before a latency deadline. It also adds network traffic and waiting time. We will measure where the extra workers help and where one machine wins.
 
@@ -16,7 +18,7 @@ Our benchmark is [BEIR MS MARCO](https://huggingface.co/datasets/BeIR/msmarco), 
 | 8,841,823 passages | Corpus size reported in the project audit. Each passage keeps its original ID. |
 | 384 dimensions | The pilot selected [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2). Each float32 vector needs 1,536 bytes. |
 | 13.58 GB | Estimated vector storage alone, about 12.65 GiB. Budget separately for IDs, text, working memory and the index. |
-| 1, 2, 4 or 8 workers | Add one coordinator for cloud tests. The final size depends on quota. |
+| 1, 2, 4 or 8 workers | Add one coordinator. Eight workers plus the coordinator use 24 vCPUs. |
 
 **What changed since the proposal?** The proposal centers on distributed index construction. We keep that experiment and add distributed exact and IVF search. The course goal is a reproducible comparison. New algorithms can wait until the baseline works.
 
@@ -55,23 +57,23 @@ Our benchmark is [BEIR MS MARCO](https://huggingface.co/datasets/BeIR/msmarco), 
 - **Audit** means counting missing or duplicate IDs, empty or repeated text, passage lengths and total rows. Retain repeated text under distinct valid IDs because the labels refer to IDs.
 - **GPU** · Use the laptop's RTX 3050 Ti. Check available memory, start with a small batch and try 32, 64, 128 and 256 only while they fit. Record peak memory, passages/s and truncation settings. Compare a sample of FP16 outputs against FP32 before choosing precision. Reuse any existing embeddings after verifying their IDs, model and settings.
 - **Local testing** · Use a tiny deterministic dataset first, then a representative subset. Run separate coordinator and worker processes on localhost. Configure a list of worker addresses so changing P requires no code edits. A local multi-process run tests correctness, not multi-node speedup.
-- **Existing code** · When available, reproduce the reported pilot and retain working components. The report names an RTX 4070. Its encoding speed is not a forecast for the RTX 3050 Ti.
+- **Existing code** · The earlier pilot code was unavailable. We built a new implementation. The report names an RTX 4070. Its encoding speed is not a forecast for the RTX 3050 Ti.
 
 ## 3. Google Cloud and the scaling plan
 
-**P counts workers only.** Add one coordinator VM for networked runs. Target 8 workers if quota allows, prefer at least 4, and keep 2 as the fallback. The laptop prepares the data and launches jobs. Run the benchmark client on the coordinator to keep the laptop's internet latency out of the measurement.
+**P counts workers only.** Add one coordinator VM for networked runs. Use up to eight workers. The cluster fits the eight-address quota by releasing one external IP after setup. Internal addresses handle queries and Spark traffic. Run the benchmark client on the coordinator to keep the laptop's internet latency out of the measurement.
 
-- **Coordinator** · One `e2-standard-2` with 2 vCPUs and 8 GiB. Run the Spark master and driver during construction, then query routing, merging and timing during serving.
-- **Workers** · Identical `e2-highmem-4` VMs with 4 vCPUs and 32 GiB each. Keep all VMs in the same zone and VPC. Use internal addresses for [worker traffic](https://cloud.google.com/vpc/network-pricing). Measure memory headroom on one worker before scaling up.
+- **Coordinator** · One `e2-standard-8` with 8 vCPUs and 32 GiB. Run the Spark master and driver during construction, then query routing, merging and timing during serving.
+- **Workers** · Identical `e2-highmem-2` VMs with 2 vCPUs and 16 GiB each. Keep all VMs in the same zone and VPC. Use internal addresses for [worker traffic](https://cloud.google.com/vpc/network-pricing). Measure memory headroom on one worker before scaling up.
 
 | Workers + coordinator | VMs | Total vCPUs | Total RAM | Compute / hour | Compute / 10 h |
 |---|---|---|---|---|---|
-| 1 + 1 | 2 | 6 | 40 GiB | $0.25 | $2.48 |
-| 2 + 1 | 3 | 10 | 72 GiB | $0.43 | $4.29 |
-| 4 + 1 | 5 | 18 | 136 GiB | $0.79 | $7.90 |
-| 8 + 1 | 9 | 34 | 264 GiB | $1.51 | $15.13 |
+| 1 + 1 | 2 | 10 | 48 GiB | $0.36 | $3.58 |
+| 2 + 1 | 3 | 12 | 64 GiB | $0.45 | $4.49 |
+| 4 + 1 | 5 | 16 | 96 GiB | $0.63 | $6.30 |
+| 8 + 1 | 9 | 24 | 160 GiB | $0.99 | $9.91 |
 
-**Cost assumptions** · [Google Compute Engine on-demand prices](https://cloud.google.com/products/compute/pricing/general-purpose) for Linux in Iowa (`us-central1`), checked 16 December 2026. Multiply hours by `0.06701142 + 0.18079932 × running workers` in USD, then round. Disk, external IP, other network charges, taxes and credits are excluded. Idle running VMs still count. These are planned configurations, not measured costs.
+**Cost assumptions** · [Google Compute Engine on-demand prices](https://cloud.google.com/products/compute/pricing/general-purpose) for Linux in Iowa (`us-central1`), checked 17 December 2026. Multiply hours by `0.26804568 + 0.09039966 × running workers` in USD, then round. Disk, external IP, other network charges, taxes and credits are excluded. Idle running VMs still count. Each estimate assumes only the selected machines are running. Idle nodes still incur charges during a sweep.
 
 ### Cloud checklist
 
@@ -207,7 +209,7 @@ Use the same scoring implementation for the paired comparisons. Run [FAISS Flat 
 
 | Setting | Target values |
 |---|---|
-| Active workers P | 1, 2, 4, 8 subject to quota, plus a direct local baseline |
+| Active workers P | 1, 2, 4, 8, plus a direct local baseline |
 | Corpus fraction | 10%, 25%, 50%, 100% using reproducible subsets |
 | IVF lists | 1,024 and 4,096 |
 | Probes | 4, 8, 16, 32, 64, 128, 256, plus 1 and all lists for correctness checks |
@@ -298,11 +300,11 @@ Two experiments follow from this observation.
 
 **An exact guarantee requires checking or safely excluding every remaining list.** A fixed probe cutoff alone gives no such guarantee. Measure whether the bounds actually exclude enough vectors in 384 dimensions to justify computing them.
 
-## 11. What to do next
+## 11. What we completed
 
-1. Prepare the shared input data and verify a local exact search. Reproduce the reported pilot when its code arrives.
-2. Run the four search paths on a small deterministic dataset. Verify the distributed answers before measuring speed.
-3. Build and load the same index on separate VMs. Verify ownership and run the scaling tests up to the available quota.
-4. Package the scripts, configuration, measurements, plots, source-ID demo, short report and presentation. Mark any experiments that remain unrun.
+1. Audited, embedded and indexed all 8,841,823 passages. Kept the 1,048,576-row pilot for in-memory timing.
+2. Verified ordered top-ten results and scan counts against direct search.
+3. Tested the 100,000-row index with 1, 2, 4 and 8 worker VMs plus a coordinator.
+4. The full-corpus batch took 158.60 s serially and 36.14 s with eight local TCP workers. The two paths matched on all 320 query and probe combinations. The larger cloud run expired before completion.
 
 **Project records** · The original scope is in `bdproposal.tex`. The preliminary measurements are in `progress_report_revised.pdf`. This guide records the team's working design. The [BEIR paper](https://arxiv.org/abs/2104.08663) provides benchmark context.

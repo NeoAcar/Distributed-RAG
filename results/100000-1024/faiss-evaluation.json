@@ -1,0 +1,7 @@
+{
+  "host": "ivf411w1",
+  "platform": "Linux-6.1.0-57-cloud-amd64-x86_64-with-glibc2.36",
+  "omp": "1",
+  "blas": "1",
+  "faiss_build_s": 2.576570590000074
+}

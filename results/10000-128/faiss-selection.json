@@ -1,0 +1,23 @@
+{
+  "budget_ms": 20.0,
+  "objective": "overlap",
+  "chosen": {
+    "mode": "faiss",
+    "rows": "10000",
+    "workers": "1",
+    "nlist": "128",
+    "nprobe": "128",
+    "split": "validation",
+    "queries": "64",
+    "repeats": "1",
+    "overlap": "1.0",
+    "recall": "0.984375",
+    "p50_ms": "0.8607739999999999",
+    "p95_ms": "0.960426",
+    "p99_ms": "1.0122725",
+    "serial_qps": "1165.7293989796117",
+    "scanned": "",
+    "fanout": "",
+    "busiest": ""
+  }
+}

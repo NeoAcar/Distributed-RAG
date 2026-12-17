@@ -59,7 +59,7 @@ h1{font-size:clamp(2.5rem,5.05vw,3.85rem)}
 <div class="hero">
 <div><h1>Distributed <br>vector search <br>for <i>RAG</i></h1>
 <p>Can more workers find better passages in the same amount of time?</p>
-<a class="start" href="#overview">Follow a query ↓</a></div>
+<a class="start" href="#overview">Follow a query ↓</a> &nbsp; <a class="start" href="REPORT.html">View results →</a></div>
 <div class="map">
 <div class="plothead"><b>01 / Search space</b><div class="switch" id="mode"><button>Exact</button><button aria-pressed="true">IVF</button></div></div>
 <svg viewBox="0 0 500 275" id="field" tabindex="0" role="group" aria-label="Toy search space. Move the query with arrow keys or a pointer."></svg>
@@ -125,7 +125,7 @@ h1{font-size:clamp(2.5rem,5.05vw,3.85rem)}
 </tr>
 <tr>
 <td>1, 2, 4 or 8 workers</td>
-<td>Add one coordinator for cloud tests. The final size depends on quota.</td>
+<td>Add one coordinator. Eight workers plus the coordinator use 24 vCPUs.</td>
 </tr>
 </tbody>
 </table></div>
@@ -197,23 +197,23 @@ h1{font-size:clamp(2.5rem,5.05vw,3.85rem)}
 <li><strong>Audit</strong> means counting missing or duplicate IDs, empty or repeated text, passage lengths and total rows. Retain repeated text under distinct valid IDs because the labels refer to IDs.</li>
 <li><strong>GPU</strong> · Use the laptop's RTX 3050 Ti. Check available memory, start with a small batch and try 32, 64, 128 and 256 only while they fit. Record peak memory, passages/s and truncation settings. Compare a sample of FP16 outputs against FP32 before choosing precision. Reuse any existing embeddings after verifying their IDs, model and settings.</li>
 <li><strong>Local testing</strong> · Use a tiny deterministic dataset first, then a representative subset. Run separate coordinator and worker processes on localhost. Configure a list of worker addresses so changing P requires no code edits. A local multi-process run tests correctness, not multi-node speedup.</li>
-<li><strong>Existing code</strong> · When available, reproduce the reported pilot and retain working components. The report names an RTX 4070. Its encoding speed is not a forecast for the RTX 3050 Ti.</li>
+<li><strong>Existing code</strong> · The earlier pilot code was unavailable. We built a new implementation. The report names an RTX 4070. Its encoding speed is not a forecast for the RTX 3050 Ti.</li>
 </ul></div></details>
 </section>
 <section id="cloud"><small>04 / GOOGLE COMPUTE ENGINE</small><h2>How many workers can we run?</h2>
-<p>Target eight if quota permits. Four still gives us a scaling curve. Two is the fallback for a real multi-node comparison.</p>
+<p>We provisioned eight workers and a coordinator. One worker uses only a private address after setup. Try the capacity calculator below.</p>
 <div class="lab cloud">
 <div class="row"><h3>Workers + one coordinator</h3><div class="switch" id="workers" role="group" aria-label="Running worker count"><button>1</button><button>2</button><button>4</button><button>8</button></div></div>
-<div class="cloudframe"><div class="center">Coordinator<small>2 vCPUs · 8 GiB</small></div><div class="stem"></div><div id="workerNodes"></div><div class="workerinfo" id="workerInfo"></div></div>
+<div class="cloudframe"><div class="center">Coordinator<small>8 vCPUs · 32 GiB</small></div><div class="stem"></div><div id="workerNodes"></div><div class="workerinfo" id="workerInfo"></div></div>
 <div class="stat" aria-live="polite" id="capacity"></div>
 <div class="control"><label for="hours">Run time</label><input type="range" id="hours" min="1" max="24" step="1" value="10"><output id="duration" for="hours"></output></div>
 <div class="costline"><div><b id="hourly"></b> / hour</div><div>Compute estimate <b id="cost" aria-live="polite"></b></div></div>
 <small>USD · Iowa on-demand example · All selected VMs running. Excludes disks, IPs, other network charges, taxes and credits. This calculator does not create VMs.</small>
 </div>
-<details><summary>VM sizes, price sources and cloud checklist</summary><div class="notes"><p><strong>P counts workers only.</strong> Add one coordinator VM for networked runs. Target 8 workers if quota allows, prefer at least 4, and keep 2 as the fallback. The laptop prepares the data and launches jobs. Run the benchmark client on the coordinator to keep the laptop's internet latency out of the measurement.</p>
+<details><summary>VM sizes, price sources and cloud checklist</summary><div class="notes"><p><strong>P counts workers only.</strong> Add one coordinator VM for networked runs. Use up to eight workers. The cluster fits the eight-address quota by releasing one external IP after setup. Internal addresses handle queries and Spark traffic. Run the benchmark client on the coordinator to keep the laptop's internet latency out of the measurement.</p>
 <ul>
-<li><strong>Coordinator</strong> · One <code>e2-standard-2</code> with 2 vCPUs and 8 GiB. Run the Spark master and driver during construction, then query routing, merging and timing during serving.</li>
-<li><strong>Workers</strong> · Identical <code>e2-highmem-4</code> VMs with 4 vCPUs and 32 GiB each. Keep all VMs in the same zone and VPC. Use internal addresses for <a href="https://cloud.google.com/vpc/network-pricing">worker traffic</a>. Measure memory headroom on one worker before scaling up.</li>
+<li><strong>Coordinator</strong> · One <code>e2-standard-8</code> with 8 vCPUs and 32 GiB. Run the Spark master and driver during construction, then query routing, merging and timing during serving.</li>
+<li><strong>Workers</strong> · Identical <code>e2-highmem-2</code> VMs with 2 vCPUs and 16 GiB each. Keep all VMs in the same zone and VPC. Use internal addresses for <a href="https://cloud.google.com/vpc/network-pricing">worker traffic</a>. Measure memory headroom on one worker before scaling up.</li>
 </ul>
 <div aria-label="VM sizes, price sources and cloud checklist" class="scroll" role="region" tabindex="0"><table>
 <thead>
@@ -230,38 +230,38 @@ h1{font-size:clamp(2.5rem,5.05vw,3.85rem)}
 <tr>
 <td>1 + 1</td>
 <td>2</td>
-<td>6</td>
-<td>40 GiB</td>
-<td>$0.25</td>
-<td>$2.48</td>
+<td>10</td>
+<td>48 GiB</td>
+<td>$0.36</td>
+<td>$3.58</td>
 </tr>
 <tr>
 <td>2 + 1</td>
 <td>3</td>
-<td>10</td>
-<td>72 GiB</td>
-<td>$0.43</td>
-<td>$4.29</td>
+<td>12</td>
+<td>64 GiB</td>
+<td>$0.45</td>
+<td>$4.49</td>
 </tr>
 <tr>
 <td>4 + 1</td>
 <td>5</td>
-<td>18</td>
-<td>136 GiB</td>
-<td>$0.79</td>
-<td>$7.90</td>
+<td>16</td>
+<td>96 GiB</td>
+<td>$0.63</td>
+<td>$6.30</td>
 </tr>
 <tr>
 <td>8 + 1</td>
 <td>9</td>
-<td>34</td>
-<td>264 GiB</td>
-<td>$1.51</td>
-<td>$15.13</td>
+<td>24</td>
+<td>160 GiB</td>
+<td>$0.99</td>
+<td>$9.91</td>
 </tr>
 </tbody>
 </table></div>
-<p><strong>Cost assumptions</strong> · <a href="https://cloud.google.com/products/compute/pricing/general-purpose">Google Compute Engine on-demand prices</a> for Linux in Iowa (<code>us-central1</code>), checked 16 December 2026. Multiply hours by <code>0.06701142 + 0.18079932 × running workers</code> in USD, then round. Disk, external IP, other network charges, taxes and credits are excluded. Idle running VMs still count. These are planned configurations, not measured costs.</p>
+<p><strong>Cost assumptions</strong> · <a href="https://cloud.google.com/products/compute/pricing/general-purpose">Google Compute Engine on-demand prices</a> for Linux in Iowa (<code>us-central1</code>), checked 17 December 2026. Multiply hours by <code>0.26804568 + 0.09039966 × running workers</code> in USD, then round. Disk, external IP, other network charges, taxes and credits are excluded. Idle running VMs still count. Each estimate assumes only the selected machines are running. Idle nodes still incur charges during a sweep.</p>
 <h3>Cloud checklist</h3>
 <ol>
 <li>Check <a href="https://docs.cloud.google.com/compute/resource-usage">regional and global quotas</a>, disk capacity and the console price before provisioning. Choose the largest feasible worker count. A trial account cannot <a href="https://docs.cloud.google.com/free/docs/free-cloud-features">request quota increases</a>.</li>
@@ -710,7 +710,7 @@ Top k    <em>10</em></pre></div>
 <tbody>
 <tr>
 <td>Active workers P</td>
-<td>1, 2, 4, 8 subject to quota, plus a direct local baseline</td>
+<td>1, 2, 4, 8, plus a direct local baseline</td>
 </tr>
 <tr>
 <td>Corpus fraction</td>
@@ -884,13 +884,13 @@ Skip the list only if the lower bound is strictly greater than r.
 </ol>
 <p><strong>An exact guarantee requires checking or safely excluding every remaining list.</strong> A fixed probe cutoff alone gives no such guarantee. Measure whether the bounds actually exclude enough vectors in 384 dimensions to justify computing them.</p></div></details>
 </section>
-<section id="next"><small>14 / COURSE SUBMISSION</small><h2>What comes next</h2>
-<div class="steps"><b>Prepare the data</b><span>→</span><b>Check local results</b><span>→</span><b>Scale as quota allows</b><span>→</span><b>Report and demo</b></div>
+<section id="next"><small>14 / COURSE SUBMISSION</small><h2>What we completed</h2>
+<div class="steps"><b>Prepare the data</b><span>→</span><b>Check local results</b><span>→</span><b>Scale to eight</b><span>→</span><b>Report and demo</b></div>
 <details><summary>Submission checklist and project records</summary><div class="notes"><ol>
-<li>Prepare the shared input data and verify a local exact search. Reproduce the reported pilot when its code arrives.</li>
-<li>Run the four search paths on a small deterministic dataset. Verify the distributed answers before measuring speed.</li>
-<li>Build and load the same index on separate VMs. Verify ownership and run the scaling tests up to the available quota.</li>
-<li>Package the scripts, configuration, measurements, plots, source-ID demo, short report and presentation. Mark any experiments that remain unrun.</li>
+<li>Audited, embedded and indexed all 8,841,823 passages. Kept the 1,048,576-row pilot for in-memory timing.</li>
+<li>Verified ordered top-ten results and scan counts against direct search.</li>
+<li>Tested the 100,000-row index with 1, 2, 4 and 8 worker VMs plus a coordinator.</li>
+<li>The full-corpus batch took 158.60 s serially and 36.14 s with eight local TCP workers. The two paths matched on all 320 query and probe combinations. The larger cloud run expired before completion.</li>
 </ol>
 <p><strong>Project records</strong> · The original scope is in <code>bdproposal.tex</code>. The preliminary measurements are in <code>progress_report_revised.pdf</code>. This guide records the team's working design. The <a href="https://arxiv.org/abs/2104.08663">BEIR paper</a> provides benchmark context.</p></div></details>
 </section>
@@ -1041,7 +1041,7 @@ switches('phases',i=>{
 let runningWorkers=2;
 function cloudEstimate(){
   const hours=Number($('hours').value);
-  const rate=0.06701142+runningWorkers*0.18079932;
+  const rate=0.26804568+runningWorkers*0.09039966;
   $('hourly').textContent='$'+rate.toFixed(2);
   $('duration').textContent=hours+' h';
   $('cost').textContent='$'+(rate*hours).toFixed(2);
@@ -1054,8 +1054,8 @@ switches('workers',i=>{
   const n=runningWorkers=2**i;
   $('workerNodes').innerHTML=Array.from({length:n},(_,j)=>'<span>W'+(j+1)+'</span>').join('');
   connectWorkers();
-  $('workerInfo').textContent='Each worker · 4 vCPUs · 32 GiB · ≈ '+(8841823/n/1e6).toFixed(2)+'M passages if balanced';
-  $('capacity').innerHTML='<div><b>'+(n+1)+'</b>VMs</div><div><b>'+(2+4*n)+'</b>total vCPUs</div><div><b>'+(8+32*n)+' GiB</b>total RAM</div>';
+  $('workerInfo').textContent='Each worker · 2 vCPUs · 16 GiB · ≈ '+(8841823/n/1e6).toFixed(2)+'M passages if balanced';
+  $('capacity').innerHTML='<div><b>'+(n+1)+'</b>VMs</div><div><b>'+(8+2*n)+'</b>total vCPUs</div><div><b>'+(32+16*n)+' GiB</b>total RAM</div>';
   cloudEstimate();
 },1);
 window.addEventListener('resize',connectWorkers);

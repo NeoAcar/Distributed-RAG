@@ -1,0 +1,52 @@
+{
+  "validation": {
+    "full_probe_id_mismatch": 0,
+    "comparisons": {
+      "remote1-validation": {
+        "measurements": 1280,
+        "id_mismatch": 0,
+        "work_mismatch": 0
+      },
+      "remote2-validation": {
+        "measurements": 1280,
+        "id_mismatch": 0,
+        "work_mismatch": 0
+      },
+      "remote4-validation": {
+        "measurements": 1280,
+        "id_mismatch": 0,
+        "work_mismatch": 0
+      },
+      "remote8-validation": {
+        "measurements": 1280,
+        "id_mismatch": 0,
+        "work_mismatch": 0
+      }
+    }
+  },
+  "evaluation": {
+    "full_probe_id_mismatch": 0,
+    "comparisons": {
+      "remote1-evaluation": {
+        "measurements": 1280,
+        "id_mismatch": 0,
+        "work_mismatch": 0
+      },
+      "remote2-evaluation": {
+        "measurements": 1280,
+        "id_mismatch": 0,
+        "work_mismatch": 0
+      },
+      "remote4-evaluation": {
+        "measurements": 1280,
+        "id_mismatch": 0,
+        "work_mismatch": 0
+      },
+      "remote8-evaluation": {
+        "measurements": 1280,
+        "id_mismatch": 0,
+        "work_mismatch": 0
+      }
+    }
+  }
+}

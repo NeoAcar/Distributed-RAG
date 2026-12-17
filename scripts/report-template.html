@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Distributed IVF-Flat for RAG · YZV411E</title>
+<style>
+*{box-sizing:border-box}
+body{background:#e6edea;color:#14323a;margin:0;font:15px/1.46 Arial,sans-serif}
+section{width:min(100%,210mm);margin:18px auto;background:white;padding:11mm 13mm;min-height:297mm;box-shadow:0 2px 10px #0733311a}
+header{display:flex;justify-content:space-between;letter-spacing:.08em;color:#117468;border-top:4px solid #117468;padding:12px 0;font:bold 12px monospace}
+h1{font:700 33px/1.1 Arial;letter-spacing:-1px;margin:10px 0 16px}
+h2{font-size:19px;line-height:1.2;margin:21px 0 8px}
+p{margin:10px 0}.lead{font:19px/1.4 Georgia,serif}.team,.fine{font-size:13px;color:#45616a}
+.stats,.pipeline{display:flex;align-items:center;justify-content:space-around;padding:18px 8px;border-radius:6px;background:#0d3a41;color:#daf2ec;text-align:center;margin:16px 0}
+.stats strong{display:block;font-size:23px;color:#80e2c9}.pipeline small{font-weight:normal}.pipeline b{color:white}.stats small{font-size:12px}
+.note{background:#e4f5ed;border-left:4px solid #188670;padding:13px 16px;margin:16px 0}
+table{border-collapse:collapse;width:100%;font:13px/1.25 Arial,sans-serif;font-variant-numeric:tabular-nums}
+th{background:#143c44;color:white}th,td{text-align:right;padding:7px 6px}th:first-child,td:first-child{text-align:left}
+tr:nth-child(even){background:#eff5f4}tbody tr{border-bottom:1px solid #d7e1df}
+a{color:#006b65}
+.bars>div{display:grid;grid-template-columns:78px auto 90px;gap:12px;font-size:14px;align-items:center;margin:5px 0}
+.track{background:#ebf2ef}.track div{height:13px;background:#128272}.bars>div:first-child .track div{background:#b05e28}
+@media(max-width:700px){section{padding:18px;margin:0 auto 16px;min-height:0;overflow-x:auto}h1{font-size:27px}header{font-size:10px}.stats,.pipeline{flex-wrap:wrap;gap:9px}.stats>div{width:40%}.pipeline{font-size:12px}.bars>div{grid-template-columns:60px auto 75px}table{font-size:11px}td,th{padding:6px 3px}}
+@page{size:A4;margin:0}
+@media print{body{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}section{margin:0;box-shadow:none;break-after:page;min-height:0}section:last-child{break-after:auto}}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.pair .bars>div{grid-template-columns:51px 1fr 76px;gap:7px}
+.bars strong{font:600 13px monospace}
+button,select{font:inherit;color:inherit;padding:6px 10px;border:1px solid #87a99e;background:white;border-radius:4px}
+.picker{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.score{display:flex;align-items:center;gap:12px;font-size:14px;margin:4px 0}
+.score b{width:15%}.score .track{width:63%}.score .track div{height:17px;background:#098371}
+.callout{font-family:Georgia,serif;font-size:19px;color:#106253}
+@media(max-width:610px){.pair{display:block}.pair .bars>div{grid-template-columns:62px 1fr 76px}header{letter-spacing:0}.stats small{font-size:11px}.score b{width:24%}.score .track{width:49%}table{font-size:10px}}
+@media print{.picker{display:none}p{orphans:2;widows:2}section{font-size:14.5px}}
+.bars strong{white-space:nowrap;font-size:12px}.pair .bars>div{grid-template-columns:57px 1fr 85px}.shards{display:grid;grid-template-columns:92px repeat(8,1fr);gap:4px;margin:7px 0;font-size:12px}.shards span{padding:7px 0;text-align:center;border-radius:3px}.shards b{align-self:center}.nums{font-variant-numeric:tabular-nums}.pipe{display:flex;align-items:center;gap:5px}.pipe div{padding:12px 6px;background:#e1f3ed;border-radius:5px;text-align:center;flex:1}.pipe div small{display:block}.fit{font-size:13.7px}.note{border-radius:0 6px 6px 0}.marks{display:flex;justify-content:space-evenly;align-items:flex-end;gap:3px;height:95px}.marks div{background:#117468;min-width:2px;flex:1}.marks div:nth-child(-n+4){background:#b05e28}@media(max-width:650px){.shards{min-width:485px}.pipe{display:grid;grid-template-columns:1fr 1fr}.pipe>span{display:none}}
+@media print{
+ section{padding:10mm 12mm 7mm;font-size:14px;line-height:1.38}
+ h2{margin:16px 0 7px}h1{margin:8px 0 14px}
+ .lead{font-size:18px}.note{padding:11px 14px;margin:12px 0}
+ th,td{padding:6px}.stats{padding:15px 8px;margin:12px 0}
+ .fine{line-height:1.38}p{margin:9px 0}
+}
+</style></head><body>
+<main id="pages"></main>
+<script>
+const d=/*RESULTS*/;
+const n=x=>Number(x).toLocaleString("en-US"),ms=x=>Number(x).toFixed(2),pct=x=>(x*100).toFixed(1)+'%';
+const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const table=(h,rows)=>'<table><thead><tr>'+h.map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+const stats=values=>'<div class="stats">'+values.map(([v,l])=>'<div><strong>'+v+'</strong><small>'+l+'</small></div>').join('')+'</div>';
+const bars=(labels,values,unit='ms')=>'<div class="bars">'+values.map((v,i)=>'<div><label>'+labels[i]+'</label><div class="track"><div style="width:'+100*v/Math.max(...values)+'%"></div></div><strong>'+ms(v)+' '+unit+'</strong></div>').join('')+'</div>';
+const page=(i,section,title,body)=>'<section><header>YZV411E &nbsp; / &nbsp; BIG DATA ANALYTICS <span>0'+i+' &nbsp; / &nbsp; '+section+'</span></header><h1>'+title+'</h1>'+body+'</section>';
+const {paths:c,freeze:f,fit:first,repeat:fit,assign,audit:a,cache,demo,replay}=d;
+const paths=['direct','lpt1','lpt2','lpt4','lpt8'],names=['Direct','1 VM','2 VMs','4 VMs','8 VMs'];
+const sets=['local','2','4','8'],machines=['Local','2 VMs','4 VMs','8 VMs'],P=[0,4,16,64,256,1024];
+const policies=['lpt8','roundrobin8','contiguous8'],policy=['Balanced','Round-robin','Contiguous'];
+const rows=f.rows,exact=c.direct[0],v=c.lpt8[64],x=c.lpt8[0];
+const ratio=(x,y)=>ms(x/y)+'×',title=p=>p==0?'Exact':n(p);
+const maxLoad=k=>Math.max(...f.layouts[k].loads);
+const minLoad=k=>Math.min(...f.layouts[k].loads);
+const loadRatio=k=>maxLoad(k)/(rows/8);
+const mini=(label,values,unit)=>'<h2>'+label+'</h2>'+bars(machines,values,unit);
+const heat=policies.map((k,i)=>'<div class="shards"><b>'+policy[i]+'</b>'+f.layouts[k].loads.map(z=>{
+ const delta=z/(rows/8)-1;
+ return '<span style="background:'+(delta>0.005?'#f5d8bc':delta<-.005?'#d0ece7':'#e9eeee')+'">'+(z/1e6).toFixed(3)+'</span>'
+}).join('')+'</div>').join('');
+const pipe=steps=>'<div class="pipe">'+steps.map(([t,s])=>'<div><b>'+t+'</b><small>'+s+'</small></div>').join('<span>→</span>')+'</div>';
+const dateams='Ömer Faruk San &nbsp; · &nbsp; Mustafa Kerem Bulut &nbsp; · &nbsp; Mehmet Emin Acar';
+const reportRoot=document.getElementById('pages');
+reportRoot.innerHTML=
+page(1,'CLOUD EXPERIMENT','Distributed IVF-Flat for RAG',`
+<p class="team">${dateams}</p>
+<p class="lead">How much work can we skip, and when do extra workers help? We indexed all ${n(rows)} MS MARCO passages and ran the same ${v.queries} evaluation queries across five serving configurations on Google Compute Engine.</p>
+${stats([[n(rows),'Indexed passages'],['13.58 GB','Vector data'],['1,024','IVF lists'],['8 + 1','Workers + driver']])}
+<h2>Two ways to reduce search time</h2>
+${pipe([['Embed','384 floats'],['Route','Nearest lists'],['Score','Local vectors'],['Merge','Top 10 IDs']])}
+<p>Parallelism divides the scan across machines. An inverted file index (IVF) selects a subset of lists before scoring. IVF-Flat preserves the original vectors and computes a dot product for every passage in each selected list.</p>
+<div class="pair"><div><h2>Exhaustive · p95</h2>${bars(names,paths.map(k=>c[k][0].p95_ms))}</div><div><h2>64 probes · p95</h2>${bars(names,paths.map(k=>c[k][64].p95_ms))}</div></div>
+<p class="fine">Separate chart scales. Direct scans on one worker without a network hop. TCP timings include routing, parallel calls and merging. The coordinator is separate from the worker count.</p>
+<div class="note">Eight workers achieved <b>${ratio(exact.p95_ms,x.p95_ms)}</b> the direct speed at the 95th percentile for exhaustive search. At 64 probes they scored <b>${pct(v.scanned/rows)}</b> of the corpus and recovered <b>${pct(v.overlap)}</b> of the exact top-ten neighbors.</div>
+<h2>Can more workers buy better results at the same latency?</h2>
+<div class="picker"><label for="budget">Example p95 limit</label><select id="budget">${[10,25,50,100,250].map(b=>'<option value="'+b+'" '+(b===50?'selected':'')+'>'+b+' ms</option>').join('')}</select></div>
+<div id="budgetResults"></div>
+<p class="fine">For each path, take the largest measured probe count within the limit in the first sweep. A dash means none qualified. These examples describe 64 queries and give no latency guarantee.</p>`)+
+page(2,'INPUT AND DESIGN','One corpus, one reference ranking',`
+<p class="lead">We kept every passage in the BEIR MS MARCO corpus, including distractors. Every layout searches the same vectors with the same original passage IDs.</p>
+${stats([[n(a.rows),'Audited rows'],[a.repeated_ids,'Repeated IDs'],[a.invalid_texts,'Blank texts'],[a.repeated_texts,'Repeated texts']])}
+<h2>Preparing the vectors</h2>
+${pipe([['Spark audit','2 workers'],['MiniLM','128 tokens'],['Normalize','Unit length'],['Verify','270 blocks']])}
+<p>The audit ran on two Spark hosts. Repeated texts with different passage IDs stayed in the data. MiniLM used a 128-token limit with special tokens. Each vector occupies 384 × 4 bytes. For unit vectors, cosine similarity equals the dot product.</p>
+${table(['Encoder path','Passages','Share'],[['Local MiniLM',n(cache.local_rows),pct(cache.local_rows/rows)],['OpenRouter MiniLM',n(cache.api_rows),pct(cache.api_rows/rows)],['Total',n(rows),'100%']])}
+<p class="fine">The minimum cosine similarity across 2,560 overlapping passages exceeded 0.999999. We checked finite values, unit norms, dimensions and row counts for all vectors. The cloud copy matched the SHA-256 of the original vector stream.</p>
+<h2>Keeping the comparison controlled</h2>
+${table(['Component','Configuration'],[['Coordinator','1 × e2-standard-8 · 8 vCPUs · 32 GiB'],['Worker pool','8 × e2-highmem-2 · 2 vCPUs · 16 GiB each'],['Deployment','Google Compute Engine · us-central1-a · private TCP'],['Offline build','Spark '+fit.local.spark+' · Scala · Java 17 · Rust'],['Search','Rust · 1, 2, 4 or 8 resident shards'],['Queries','64 held-out vectors · 4 warm-ups per setting']])}
+<h2>Two ways to judge a result</h2>
+<p>We multiplied each query by every original vector in blocks before evaluating the index. <b>Overlap@10</b> counts the fraction of these exact neighbors recovered. <b>Recall@10</b> counts the fraction of the labeled relevant passages retrieved, averaged across queries.</p>
+<div class="note">The exhaustive scan gives ${pct(exact.overlap)} overlap and ${pct(exact.recall)} labeled recall. Even a perfect search of the embedding space can miss relevant text.</div>`)+
+page(3,'SPARK SCALING','Local and distributed K-means',`
+<p class="lead">We trained 1,024 centroids on a fixed random sample of 131,072 passages. Then we assigned every one of the ${n(rows)} rows. Training and assignment have different costs.</p>
+<div class="pair"><div>${mini('Fit centroids',sets.map(k=>fit[k].fit_s),'s')}</div><div>${mini('Assign all rows',sets.map(k=>assign[k].assign_s),'s')}</div></div>
+<p class="fine">Separate chart scales. Local Spark used two vCPUs on one VM. Distributed runs used a separate driver and two vCPUs per worker. The charts show the isolated fit and the single assignment run.</p>
+<h2>What the timers include</h2>
+${table(['Spark mode','vCPUs¹','First fit','Isolated fit','Fit gain','Assign','Assign gain'],sets.map((k,i)=>[machines[i],fit[k].cores,ms(first[k].fit_s),ms(fit[k].fit_s),ratio(fit.local.fit_s,fit[k].fit_s),ms(assign[k].assign_s),ratio(assign.local.assign_s,assign[k].assign_s)]))}
+<p class="fine">Seconds. ¹ Worker vCPUs only. The first fits overlapped data upload. The local and two-worker jobs ran concurrently on separate hosts. We repeated fits one at a time in reverse order and use those timings for fit speedup. Fit covers MLlib’s fit call after caching. Assignment includes reading blocks, scoring and collecting labels. JVM startup, label saving and packing are separate.</p>
+<div class="note">Going from one machine to eight reduced fit time by <b>${pct(1-fit[8].fit_s/fit.local.fit_s)}</b>. Going from four to eight reduced it by <b>${pct(1-fit[8].fit_s/fit[4].fit_s)}</b>. The fixed training workload gives each added worker less computation to do.</div>
+<h2>From centroids to lists</h2>
+${pipe([['Sample','Seed 411'],['MLlib','12 iterations'],['Assign','270 blocks'],['Freeze','1,024 lists']])}
+<p>We fixed the 32 training partitions, Euclidean distance, random initialization, seed 411 and block solver. Each Spark assignment task read one shared block, called the same single-threaded Rust kernel and returned 16-bit centroid IDs.</p>
+<p>The driver collected labels in corpus order. All eight fits produced identical float32 centroids. All four assignment hashes matched. The coordinator used the eight-worker result to write the vectors in list order once. Reading, verifying and packing took ${ms(f.total_s)} s.</p>
+<p class="fine">The smallest list has ${n(f.min_list)} rows and the largest has ${n(f.max_list)}. This spread is why equal numbers of lists can lead to unequal worker loads.</p>`)+
+page(4,'QUERY BENCHMARK','How much should each query scan?',`
+<p class="lead">The probe count controls the number of lists the coordinator selects. Increasing it changes both the chance of finding a neighbor and the amount of work left for each worker.</p>
+<div class="picker"><label for="probes">Compare p95 latency</label><select id="probes">${P.map(p=>'<option value="'+p+'" '+(p===64?'selected':'')+'>'+title(p)+(p?' lists':' scan')+'</option>').join('')}</select></div>
+<div id="probeResults"></div>
+<h2>Same 64 queries at every setting</h2>
+${table(['Probes','Mean rows','Overlap','Recall','MRR','Direct p95','8 VM p95'],P.map(p=>{const b=c.lpt8[p];return [title(p),n(Math.round(b.scanned)),pct(b.overlap),pct(b.recall),b.mrr.toFixed(3),ms(c.direct[p].p95_ms),ms(b.p95_ms)]}))}
+<p class="fine">Latencies in milliseconds. Quality metrics use the first ten hits. Mean reciprocal rank (MRR) awards 1/rank for the first labeled hit, or zero if there is none. The exact control skips routing. The 1,024-probe control routes to every list.</p>
+<div class="note">With 64 probes, each query examined <b>${n(Math.round(v.scanned))} rows</b> on average. The eight-worker search returned <b>${n(Math.round(v.overlap*v.queries*10))} of ${n(v.queries*10)}</b> exact neighbors. At 256 probes it recovered all 640 in this sample.</div>
+<h2>Why ten results per worker suffice</h2>
+<p>If a passage ranks below tenth on its worker, ten scanned passages already outrank it globally. Each worker sends at most ten ID–score pairs. The coordinator merges them and breaks score ties by smaller passage ID. A closer passage can still be in a skipped list.</p>`)+
+page(5,'PLACEMENT ABLATION','Does balancing lists help?',`
+<p class="lead">We kept the eight machines, vectors, centroids, list membership and query order fixed. We changed which worker owns each complete list.</p>
+${table(['Policy','Placement rule','Largest / mean load'],policies.map((k,i)=>[policy[i],['Largest list first to the least loaded worker','List ID modulo eight','128 consecutive list IDs per worker'][i],ms(loadRatio(k))+'×']))}
+<h2>Resident passages per worker · millions</h2>
+${heat}
+<p class="fine">Left to right, workers 1–8. Orange means more than 0.5% above the mean and green more than 0.5% below it. Each layout stores exactly ${n(rows)} rows across all workers.</p>
+<h2>What happens on a single request?</h2>
+<div class="picker"><label for="placement">Probe count</label><select id="placement">${P.map(p=>'<option value="'+p+'" '+(p===64?'selected':'')+'>'+title(p)+'</option>').join('')}</select></div>
+<div id="placeResults"></div>
+<p class="fine">Busiest counts the rows on the most heavily loaded worker for each query. We report its mean and p95. Fan-out counts workers that receive a request. Latency columns show two p95 measurements, in forward and reverse placement order.</p>
+<h2>Control · exhaustive p95 latency</h2>
+${table(['Policy','Largest shard','Run A · ms','Run B · ms'],policies.map((k,i)=>[policy[i],n(maxLoad(k)),ms(c[k][0].p95_ms),ms(c[k+'b'][0].p95_ms)]))}
+<div class="note" id="balanceTakeaway"></div>
+<p id="drift"></p>
+<p class="fine">Each policy ran twice. CPU scheduling, network jitter and cache state can affect a 64-query tail estimate. Both measurements are shown so that a single fast run cannot determine the conclusion.</p>`)+
+page(6,'END TO END','From search results to an answer',`
+<p class="lead">A live RAG example used the full cloud index and eight Rust workers. MiniLM encoded the question locally. FLAN-T5-small read the three leading passages on the laptop CPU.</p>
+${pipe([['Question','MiniLM'],['Retrieve','64 probes'],['Evidence','3 passages'],['Generate','FLAN-T5-small']])}
+<div class="note"><b>${safe(demo.question)}</b><p class="callout">“${safe(demo.answer)}”</p>${n(demo.scans.reduce((a,b)=>a+b,0))} passages scored across ${demo.scans.filter(x=>x>0).length} workers.</div>
+${table(['Rank','Passage ID','Cosine similarity'],demo.passages.map((p,i)=>[i+1,n(p.id),p.score.toFixed(4)]))}
+<h2>Why did the answer fall short?</h2>
+<p>Passage 1 states the aim of an experiment. Passage 2 supplies the answer. “${safe(demo.passages[1].text.split('. ')[0])}.” The generator named the ingredient and omitted its effect.</p>
+<div class="note"><b>${safe(replay.question)}</b><p class="callout">“${safe(replay.answer)}”</p>Local CPU replay · ${n(replay.scans[0])} passages scored · same full index</div>
+<p>The second question moved passage ${n(replay.passages[0].id)} to first place. Both the wording and retrieved context changed. These examples do not establish general answer quality.</p>
+<h2>Checks and limits</h2>
+<p>Across nine TCP runs, all ${n(9*v.queries*P.length)} query and probe combinations matched direct search on ordered IDs and total scans. Full probing also reproduced exhaustive search. These checks establish that the placement changes preserved the results.</p>
+<p>We measured one client at a time with data already loaded. Cold starts, simultaneous clients, updates and cross-region traffic would require separate experiments. Retrieval timings exclude encoding, text lookup and generation.</p>
+<h2>Reproducibility</h2>
+<p class="fine">The accompanying archive includes the Rust and Scala implementations, run instructions, CSVs and checksums. The data and weights are external. See <a href="https://huggingface.co/datasets/BeIR/msmarco">MS MARCO</a> · <a href="https://huggingface.co/datasets/BeIR/msmarco-qrels">Relevance judgments</a> · <a href="https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2">MiniLM</a> · <a href="https://spark.apache.org/docs/3.5.5/ml-clustering.html">Spark MLlib</a> · <a href="https://github.com/facebookresearch/faiss/wiki/Faiss-indexes">IVF-Flat</a> · <a href="https://huggingface.co/google/flan-t5-small">FLAN-T5</a>.</p>`);
+function budget(){
+ const limit=Number(document.getElementById('budget').value);
+ const choices=paths.map(k=>P.slice(1).map(p=>c[k][p]).filter(r=>r.p95_ms<=limit).at(-1));
+ document.getElementById('budgetResults').innerHTML=table([limit+' ms p95',...names],[
+ ['Probes',...choices.map(r=>r?n(r.nprobe):'—')],['Overlap@10',...choices.map(r=>r?pct(r.overlap):'—')],['Recall@10',...choices.map(r=>r?pct(r.recall):'—')]]);
+}
+document.getElementById('budget').onchange=budget;budget();
+function update(){
+ const p=document.getElementById('probes').value;
+ document.getElementById('probeResults').innerHTML='<h2>'+title(p)+(p==='0'?' scan':' probes')+' · p95 by worker count</h2>'+bars(names,paths.map(k=>c[k][p].p95_ms))+table(['Path','p50 ms','p95 ms','Serial QPS','Fan-out'],paths.map((k,i)=>{const r=c[k][p];return [names[i],ms(r.p50_ms),ms(r.p95_ms),ms(r.serial_qps),ms(r.fanout)]}));
+}
+function place(){
+ const p=document.getElementById('placement').value;
+ document.getElementById('placeResults').innerHTML='<h2>'+title(p)+(p==='0'?' scan':' probes')+'</h2>'+table(['Policy','Fan-out','Mean busiest','p95 busiest','p95 A · ms','p95 B · ms'],policies.map((k,i)=>{const r=c[k][p];return [policy[i],ms(r.fanout),n(Math.round(r.mean_busiest)),n(Math.round(r.p95_busiest)),ms(r.p95_ms),ms(c[k+'b'][p].p95_ms)]}));
+ const base=c.roundrobin8[p],balanced=c.lpt8[p];
+ const compare=((b,z)=>Math.abs(b/z-1)<0.0005?'almost unchanged':pct(Math.abs(b/z-1))+(b<z?' lower':' higher'));
+ const wins=['','b'].filter(s=>c['lpt8'+s][p].p95_ms<c['roundrobin8'+s][p].p95_ms).length;
+ document.getElementById('balanceTakeaway').innerHTML='Compared with round-robin, balancing made the mean busiest-worker count <b>'+compare(balanced.mean_busiest,base.mean_busiest)+'</b> at this setting. It had lower p95 latency in <b>'+wins+' of 2</b> passes. Storage balance alone cannot predict query latency.';
+}
+document.getElementById('probes').onchange=update;update();
+document.getElementById('placement').onchange=place;place();
+{const d=policies.map(k=>c[k+'b'][0].p95_ms/c[k][0].p95_ms-1),lo=Math.min(...d),hi=Math.max(...d);
+document.getElementById('drift').textContent=d.every(x=>x>0)?'Run B was slower than run A for every policy on the exhaustive scan, by '+pct(lo)+' to '+pct(hi)+'. Every layout slowed, so the change follows run order rather than placement. Compare policies within the same run.':d.every(x=>x<0)?'Run B was faster than run A for every policy on the exhaustive scan. Compare policies within the same run.':'Run order did not shift all policies in the same direction.';}
+</script></body></html>

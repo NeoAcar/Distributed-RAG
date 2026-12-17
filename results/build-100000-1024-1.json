@@ -1,0 +1,23 @@
+{
+  "rows": 100000,
+  "workers": 2,
+  "partitions": 6,
+  "master": "spark://10.83.0.10:7077",
+  "seed": 411,
+  "training_cost": 22867.565329231318,
+  "sample": 32768,
+  "max_iterations": 5,
+  "nlist": 1024,
+  "nonempty": 1024,
+  "max_list": 901,
+  "read_train_s": 154.0511540739999,
+  "assign_count_s": 7.080481648000159,
+  "shuffle_write_s": 8.325175915000045,
+  "parquet_bytes": 154180424,
+  "startup_s": 2.784684934000097,
+  "spark": "3.5.5",
+  "action": "build",
+  "total_s": 173.1823627650001,
+  "rows_s": 577.426005763041,
+  "driver_tree_peak_rss_bytes": 1004957696
+}

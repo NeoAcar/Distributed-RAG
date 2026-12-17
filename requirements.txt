@@ -1,0 +1,7 @@
+numpy>=1.26,<2.4
+pyarrow>=17,<22
+pandas>=2,<3
+faiss-cpu>=1.11,<1.14
+threadpoolctl>=3.5
+psutil>=6
+pyspark==3.5.5

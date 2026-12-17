@@ -1,0 +1,23 @@
+{
+  "budget_ms": 20.0,
+  "objective": "overlap",
+  "chosen": {
+    "mode": "remote",
+    "rows": "100000",
+    "workers": "8",
+    "nlist": "1024",
+    "nprobe": "1024",
+    "split": "validation",
+    "queries": "128",
+    "repeats": "1",
+    "overlap": "1.0",
+    "recall": "0.95638",
+    "p50_ms": "5.9299125",
+    "p95_ms": "6.56464585",
+    "p99_ms": "6.82869023",
+    "serial_qps": "168.2917558470538",
+    "scanned": "100000.0",
+    "fanout": "8.0",
+    "busiest": "12500.0"
+  }
+}

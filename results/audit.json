@@ -1,0 +1,17 @@
+{
+  "rows": 8841823,
+  "invalid_ids": 0,
+  "invalid_texts": 0,
+  "mean_words": 56.25311069900404,
+  "max_words": 362,
+  "median_words": 50,
+  "repeated_ids": 0,
+  "repeated_texts": 162,
+  "startup_s": 2.9735323710000046,
+  "master": "spark://10.83.0.10:7077",
+  "spark": "3.5.5",
+  "action": "audit",
+  "total_s": 106.95935684899999,
+  "rows_s": 82665.25959465571,
+  "driver_tree_peak_rss_bytes": 572321792
+}

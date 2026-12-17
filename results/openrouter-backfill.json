@@ -1,0 +1,51 @@
+{
+  "api_rows": 2976351,
+  "checks": [
+    {
+      "mean_cos": 0.9999997867516528,
+      "min_cos": 0.9999995649492108,
+      "n": 512,
+      "seconds": 2.918409715,
+      "start": 0,
+      "truncated": 28,
+      "worst_row": 362,
+      "worst_truncated": true
+    },
+    {
+      "mean_cos": 0.9999997840743982,
+      "min_cos": 0.999999364791748,
+      "n": 1024,
+      "seconds": 3.522474637,
+      "start": 5820416,
+      "truncated": 109,
+      "worst_row": 5820739,
+      "worst_truncated": false
+    },
+    {
+      "mean_cos": 0.9999997890830762,
+      "min_cos": 0.99999950213685,
+      "n": 1024,
+      "seconds": 3.750708648,
+      "start": 2818048,
+      "truncated": 115,
+      "worst_row": 2819024,
+      "worst_truncated": false
+    }
+  ],
+  "local_rows": 5865472,
+  "max_abs_norm_error": 1.327343684964788e-7,
+  "summary": {
+    "blocks": 270,
+    "confirmed_and_reserved_usd": 1.1475135049999443,
+    "confirmed_input_rows_including_checks": 2978911,
+    "confirmed_usd": 1.1186776649999994,
+    "dimensions": 384,
+    "model": "sentence-transformers/all-minilm-l6-v2",
+    "remaining": 0,
+    "rows_in_blocks": 8841823,
+    "rows_in_pending_blocks": 0,
+    "tokens_including_checks": 223735533,
+    "total": 8841823
+  },
+  "vector_sha256": "6175189e40969b06ee2fba347b50aca889d5b3022db6813da3461a3d20669403"
+}

@@ -1,0 +1,33 @@
+{
+  "question": "What is the effect of salt on the boiling point of water?",
+  "retrieval": "Rust IVF-Flat",
+  "scans": [
+    80595,
+    54891,
+    50659,
+    69529,
+    72379,
+    100318,
+    132082,
+    28826
+  ],
+  "passages": [
+    {
+      "id": 7399378,
+      "score": 0.7769464254379272,
+      "text": "The effect of dissolved salt on the boiling point of water. Aims. To measure the approximate boiling point of water, and to find out if dissolving sodium. chloride (salt) in the water affects its boiling point."
+    },
+    {
+      "id": 7112148,
+      "score": 0.7707434892654419,
+      "text": "A: Adding salt to water increases the boiling point of water due to a fundamental colligative property of matter known as boiling point elevation. Whenever a solute, such as salt, is added to a solvent, such as water, the boiling point becomes higher than that of the pure solvent."
+    },
+    {
+      "id": 2326364,
+      "score": 0.7336571216583252,
+      "text": "The boiling point of salt water will rise by about half a degree Celsius for every 30 grams of salt dissolved per kilogram (litre) of water. So if you are boiling a pan of water with salt in it, the boiling point will be higher depending on the amount of salt that is dissolved in the water."
+    }
+  ],
+  "generator": "google/flan-t5-small",
+  "answer": "dissolved salt"
+}

@@ -1,0 +1,26 @@
+{
+  "question": "Does adding salt raise or lower the boiling point of water?",
+  "retrieval": "Rust IVF-Flat",
+  "scans": [
+    576630
+  ],
+  "passages": [
+    {
+      "id": 7112148,
+      "score": 0.8219704031944275,
+      "text": "A: Adding salt to water increases the boiling point of water due to a fundamental colligative property of matter known as boiling point elevation. Whenever a solute, such as salt, is added to a solvent, such as water, the boiling point becomes higher than that of the pure solvent."
+    },
+    {
+      "id": 6288340,
+      "score": 0.8122900724411011,
+      "text": "The boiling point of water does rise if you add salt to it, but only by about 2 C (4 F) to 102 C (216 F). Remember, water boils at 100 C (212 F). This is an insignificant change for adding such a large amount of salt.ow back to the question. If you look at the heat capacity of salt water, you will find that it is less than pure water. In other words, it takes less energy to raise the temperature of the salt water 1 C than pure water. This means that the salt water heats up faster and eventually gets to its boiling point first."
+    },
+    {
+      "id": 3557976,
+      "score": 0.8096990585327148,
+      "text": "The boiling point of water does rise if you add salt to it, but only by about 2 C (4 F) to 102 C (216 F). Remember, water boils at 100 C (212 F). This is an insignificant change for adding such a large amount of salt.f you look at the heat capacity of salt water, you will find that it is less than pure water. In other words, it takes less energy to raise the temperature of the salt water 1 C than pure water. This means that the salt water heats up faster and eventually gets to its boiling point first."
+    }
+  ],
+  "generator": "google/flan-t5-small",
+  "answer": "raise"
+}

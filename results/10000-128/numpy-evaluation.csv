@@ -1,0 +1,2 @@
+mode,rows,workers,nlist,nprobe,split,queries,repeats,overlap,recall,p50_ms,p95_ms,p99_ms,serial_qps,scanned,fanout,busiest
+numpy,10000,1,0,0,evaluation,64,1,1.0,0.984375,0.3971365,0.5173919999999999,0.5613260999999999,2434.038970104867,10000.0,1.0,10000.0

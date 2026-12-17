@@ -1,0 +1,23 @@
+{
+  "1": {
+    "rows": 10000,
+    "nlist": 128,
+    "workers": 1,
+    "version": "a2a5f646a91d1bdc88051e5dee7502171e7775e5ce07252bcb0b43bd05ec7c9f",
+    "counts": [
+      10000
+    ],
+    "bytes": 15440256
+  },
+  "2": {
+    "rows": 10000,
+    "nlist": 128,
+    "workers": 2,
+    "version": "65d6258a87a978210dbbd1290325cac35809af602c29d83cb1abfcee73837ea0",
+    "counts": [
+      5000,
+      5000
+    ],
+    "bytes": 15440512
+  }
+}

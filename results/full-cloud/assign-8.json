@@ -1,0 +1,1 @@
+{"mode":"standalone","spark":"3.5.5","hosts":8,"blocks_per_host":[30,32,34,34,34,35,35,36],"rows":8841823,"startup_s":1.2628243,"assign_s":29.639062163,"save_s":0.061190187,"centers_f32_sha256":"4d79d54061e441256b36dddff9b0a28a5b7440805c23f28d15264dee458887f7","labels_sha256":"1c7bd631b0958bf02c3d843aa3fd64e439ee23b25bc148fe7f482dffd09f74fe"}

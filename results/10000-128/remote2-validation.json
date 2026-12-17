@@ -1,0 +1,7 @@
+{
+  "host": "ivf411c",
+  "platform": "Linux-6.1.0-57-cloud-amd64-x86_64-with-glibc2.36",
+  "omp": "1",
+  "blas": "1",
+  "version": "65d6258a87a978210dbbd1290325cac35809af602c29d83cb1abfcee73837ea0"
+}

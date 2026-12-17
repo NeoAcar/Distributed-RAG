@@ -1,0 +1,20 @@
+{
+  "blocks": 270,
+  "d": 384,
+  "index_bytes": 19831890,
+  "iterations": 12,
+  "load_verify_s": 41.754549247,
+  "max_list": 26878,
+  "min_list": 1452,
+  "nlist": 1024,
+  "rayon_threads": 4,
+  "read_assign_s": 65.190784576,
+  "rows": 8841823,
+  "sample": 131072,
+  "seed": 411,
+  "total_s": 112.776715508,
+  "train_s": 5.702560339999998,
+  "vector_sha256": "6175189e40969b06ee2fba347b50aca889d5b3022db6813da3461a3d20669403",
+  "version": "10919b6436b0e1404e87e1bee548c13b0f01166cd38aca9a65597f7bf8f2a373",
+  "write_s": 0.128821345
+}

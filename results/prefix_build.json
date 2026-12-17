@@ -1,0 +1,19 @@
+{
+  "mode": "numpy",
+  "load_s": 5.607657647999986,
+  "train_s": 2.416599195000117,
+  "assign_s": 11.524687833999906,
+  "write_s": 50.74431439600016,
+  "sample": 32768,
+  "iterations": 5,
+  "seed": 411,
+  "total_s": 70.2932632510001,
+  "rows": 1048576,
+  "nlist": 1024,
+  "workers": 1,
+  "version": "a9014b6e3e322a279313f3deec9a2e8e5a70e3399de7265c81ff830de5a118bf",
+  "counts": [
+    1048576
+  ],
+  "bytes": 1619001600
+}

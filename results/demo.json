@@ -1,0 +1,27 @@
+{
+  "question": "What is the effect of salt on the boiling point of water?",
+  "retrieval": "Rust IVF-Flat",
+  "scans": [
+    2742,
+    3816
+  ],
+  "passages": [
+    {
+      "id": 7112148,
+      "score": 0.7707668542861938,
+      "text": "A: Adding salt to water increases the boiling point of water due to a fundamental colligative property of matter known as boiling point elevation. Whenever a solute, such as salt, is added to a solvent, such as water, the boiling point becomes higher than that of the pure solvent."
+    },
+    {
+      "id": 7399376,
+      "score": 0.6360955834388733,
+      "text": "This is true for something like salt, which elevates the boiling temperature of water in a process known as boiling point elevation. Basically, water is known as a solvent and salt is known as a non-volatile solute. When you add something like salt to a solvent like water, it makes water become an impure solvent and raises its boiling point above that of pure solvents. Though salt raises the boiling point of water, it doesn\u00e2\u0080\u0099t do it very much. In most cases, the temperature rise is a matter of only a few degrees F, usually under five. In order to understand this concept, there are many experiments you can conduct, even at home."
+    },
+    {
+      "id": 5378714,
+      "score": 0.608976423740387,
+      "text": "Will water with salt evaporate faster than water without salt? Data Analysis The salt makes it difficult for the water to evaporate, because the salt increase the boiling point of the water and it takes a lot of energy for the water to start evaporating."
+    }
+  ],
+  "generator": "google/flan-t5-small",
+  "answer": "increase the boiling point of the water"
+}

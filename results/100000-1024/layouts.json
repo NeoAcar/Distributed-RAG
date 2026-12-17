@@ -1,0 +1,53 @@
+{
+  "1": {
+    "rows": 100000,
+    "nlist": 1024,
+    "workers": 1,
+    "version": "512e420bfd3c2e26a01bab5fbeb4c14e386bfede960ad58ecc4bb7671c89ed13",
+    "counts": [
+      100000
+    ],
+    "bytes": 154400256
+  },
+  "2": {
+    "rows": 100000,
+    "nlist": 1024,
+    "workers": 2,
+    "version": "3cd9d14c5095e7534474090734b7a2179db5717de9f75ace97f823a76a46b399",
+    "counts": [
+      50000,
+      50000
+    ],
+    "bytes": 154400512
+  },
+  "4": {
+    "rows": 100000,
+    "nlist": 1024,
+    "workers": 4,
+    "version": "8c4cf7e898c772bccb23ebc3eeb0fde2f04f82b1787b6b18607d367593bda919",
+    "counts": [
+      25000,
+      25000,
+      25000,
+      25000
+    ],
+    "bytes": 154401024
+  },
+  "8": {
+    "rows": 100000,
+    "nlist": 1024,
+    "workers": 8,
+    "version": "e07f98548b9ebf81522914fa3a797f642d0947c70715136061490dee324f8e85",
+    "counts": [
+      12500,
+      12500,
+      12500,
+      12500,
+      12500,
+      12500,
+      12500,
+      12500
+    ],
+    "bytes": 154402048
+  }
+}
