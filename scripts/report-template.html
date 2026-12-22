@@ -39,10 +39,11 @@ button,select{font:inherit;color:inherit;padding:6px 10px;border:1px solid #87a9
  th,td{padding:6px}.stats{padding:15px 8px;margin:12px 0}
  .fine{line-height:1.38}p{margin:9px 0}
 }
-</style></head><body>
+</style></head><body data-report>
+<script>const d=/*RESULTS*/;</script>
+<!--STORY-->
 <main id="pages"></main>
 <script>
-const d=/*RESULTS*/;
 const n=x=>Number(x).toLocaleString("en-US"),ms=x=>Number(x).toFixed(2),pct=x=>(x*100).toFixed(1)+'%';
 const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const table=(h,rows)=>'<table><thead><tr>'+h.map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>';

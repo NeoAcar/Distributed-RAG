@@ -23,11 +23,27 @@ async function exportPDF(page,name,expected) {
     }
   }else{
     for(let i=1;i<expected;i++)await page.keyboard.press('ArrowRight');
-    if(!(await page.innerText('section.active')).includes('Findings')) throw Error('Slide navigation failed');
+    if(!(await page.innerText('article.active')).includes('Which change made the difference?')) throw Error('Slide navigation failed');
   }
   await page.emulateMedia({media:'print'});
-  const dimensions=await page.locator('section').evaluateAll(ss=>ss.map(s=>{
-    const f=s.querySelector('footer');
+  for(const [box,target] of [['toy','fieldView'],['probeButtons','curveText'],['limits','budgetGrid'],['fractions','bound']]){
+    const ok=await page.evaluate(([box,target])=>{
+      const group=document.getElementById(box);
+      const start=group.querySelector('[aria-pressed=true]');
+      const states=new Set();
+      for(const button of group.children){
+        button.click();
+        const panel=group.closest('article');
+        if(panel.querySelector('.content').getBoundingClientRect().bottom>panel.querySelector('.next').getBoundingClientRect().top)return false;
+        states.add(document.getElementById(target).innerHTML);
+      }
+      start.click();
+      return states.size===group.children.length;
+    },[box,target]);
+    if(!ok)throw Error('Check walkthrough control '+box);
+  }
+  const dimensions=await page.locator('section,article').evaluateAll(ss=>ss.map(s=>{
+    const f=s.querySelector('.next');
     return {
       height:s.offsetHeight,
       overflow:s.scrollHeight>s.offsetHeight+1||s.scrollWidth>s.offsetWidth+1,
@@ -40,13 +56,13 @@ async function exportPDF(page,name,expected) {
     throw Error(errors.join(', ')||'Check layout and numbers');
   const pdf=await page.pdf({preferCSSPageSize:true,printBackground:true});
   const count=(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length;
-  if(count!==expected)throw Error('Unexpected printed page count '+count);
+  if(count!==(name==='REPORT'?17:expected))throw Error('Unexpected printed page count '+count);
   fs.writeFileSync(name+'.pdf',pdf);
 }
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined,args:['--disable-gpu','--disable-dev-shm-usage']});
   try {
-    for(const [name,expected] of [['REPORT',6],['SLIDES',11]]) {
+    for(const [name,expected] of [['REPORT',28],['SLIDES',22]]) {
       const page=await browser.newPage({viewport:{width:1280,height:720}});
       await exportPDF(page,name,expected);
       await page.close();

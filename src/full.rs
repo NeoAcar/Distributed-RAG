@@ -46,7 +46,7 @@ pub(crate) fn block(data: &Path, i: usize) -> Result<Vec<f32>> {
 }
 
 // Row-major X times the transpose of Y, in small tiles per CPU thread.
-fn scores(x: &[f32], y: &[f32]) -> Vec<f32> {
+pub(crate) fn scores(x: &[f32], y: &[f32]) -> Vec<f32> {
     assert!(x.len().is_multiple_of(D) && y.len().is_multiple_of(D));
     let (m, n) = (x.len() / D, y.len() / D);
     let mut c = vec![0.; m * n];
@@ -97,6 +97,28 @@ pub(crate) fn assign(x: &[f32], centers: &[f32]) -> Vec<usize> {
         });
     ids
 }
+// Spherical K-means centers are unit vectors. Rank directly by cosine
+// (the document norm is constant across all centers for each assignment).
+pub(crate) fn assign_spherical(x: &[f32], centers: &[f32]) -> Vec<usize> {
+    let k = centers.len() / D;
+    let mut ids = vec![0; x.len() / D];
+    ids.par_chunks_mut(512)
+        .zip(x.par_chunks(512 * D))
+        .for_each(|(ids, tile)| {
+            let s = scores(tile, centers);
+            for (id, row) in ids.iter_mut().zip(s.chunks_exact(k)) {
+                let mut best = f32::NEG_INFINITY;
+                for (j, &score) in row.iter().enumerate() {
+                    if score > best {
+                        best = score;
+                        *id = j;
+                    }
+                }
+            }
+        });
+    ids
+}
+
 fn train(sample_x: &[f32]) -> Vec<f32> {
     let mut centers = sample_x[..LISTS * D].to_vec();
     for iter in 1..=ROUNDS {
@@ -335,6 +357,20 @@ pub fn truth(data: &Path, out: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spherical_assignment_uses_direction_and_stable_ties() {
+        let mut centers = vec![0f32; 3 * D];
+        centers[0] = 1.;
+        centers[D + 1] = 1.;
+        centers[2 * D] = 1.;
+        let mut x = vec![0f32; 2 * D];
+        x[0] = 0.8;
+        x[1] = 0.6;
+        x[D] = 0.3;
+        x[D + 1] = 0.9;
+        assert_eq!(assign_spherical(&x, &centers), vec![0, 1]);
+    }
+
     #[test]
     fn block_positions_cover_full_and_partial_blocks() {
         for n in [BLOCK, N % BLOCK, 1] {

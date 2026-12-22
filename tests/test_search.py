@@ -81,3 +81,19 @@ def test_invalid_shard(tmp_path):
         Shard(tmp_path, 0, r)
     with pytest.raises(ValueError):
         build(tmp_path, np.zeros(3), x, x, 2)
+
+def test_compact_wire_reply_has_eight_bytes_per_hit(tmp_path):
+    import socket
+    from distrag.search import REQUEST, REPLY, COMPACT_FLAG, receive
+
+    x = np.eye(2, dtype="f4")
+    ids = np.array([0, 2**32 - 1], dtype=np.int64)
+    r = build(tmp_path, ids, x, x, 1)
+    with servers(tmp_path, r) as addrs, socket.create_connection(addrs[0]) as sock:
+        for flag, width in ((COMPACT_FLAG, 4), (0, 8)):
+            sock.sendall(REQUEST.pack(bytes.fromhex(r.version), 2 | flag, 0)
+                         + x[1].astype("<f4").tobytes())
+            count, scanned = REPLY.unpack(receive(sock, REPLY.size))
+            assert count == 2 | flag and scanned == 2
+            payload = receive(sock, 2 * (width + 4))
+            assert np.frombuffer(payload, "<u4" if flag else "<i8", 2).tolist() == [2**32 - 1, 0]

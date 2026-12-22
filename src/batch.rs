@@ -4,6 +4,7 @@ use crate::{
     arrays,
     full::{block, BLOCK, D, LISTS, N, QUERIES},
     index::{dot, insert, Hit, Router, K},
+    wire,
 };
 use anyhow::{ensure, Context, Result};
 use bytemuck::{cast_slice, cast_slice_mut};
@@ -124,6 +125,12 @@ fn scan(
     Ok(result)
 }
 
+fn batch_token(digest: &[u8; 32]) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(b"batch-u32-v2");
+    h.update(digest);
+    h.finalize().into()
+}
 // One batch per loopback connection. Fixed sizes bound all input allocations.
 pub fn worker(data: &Path, root: &Path, w: usize, p: usize) -> Result<()> {
     ensure!(
@@ -137,7 +144,8 @@ pub fn worker(data: &Path, root: &Path, w: usize, p: usize) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(60)))?;
     let mut digest = [0u8; 32];
     stream.read_exact(&mut digest)?;
-    ensure!(digest == r.digest, "Index version mismatch");
+    let compact = digest == batch_token(&r.digest);
+    ensure!(compact || digest == r.digest, "Index version mismatch");
     let mut q = vec![0f32; QUERIES * D];
     let mut order = vec![0u16; QUERIES * LISTS];
     stream.read_exact(cast_slice_mut(&mut q))?;
@@ -152,7 +160,7 @@ pub fn worker(data: &Path, root: &Path, w: usize, p: usize) -> Result<()> {
         ensure!(row.hits.len() == K, "Too few local hits");
         payload.extend((row.scans as u64).to_le_bytes());
         for h in row.hits {
-            payload.extend(h.id.to_le_bytes());
+            wire::append_id(&mut payload, h.id, compact)?;
             payload.extend(h.score.to_le_bytes());
         }
     }
@@ -165,7 +173,7 @@ fn remote(ports: &[String], r: &Router, q: &[f32], order: &[u16]) -> Result<Vec<
     for port in ports {
         let mut s = TcpStream::connect(("127.0.0.1", port.parse::<u16>()?))?;
         s.set_read_timeout(Some(Duration::from_secs(900)))?;
-        s.write_all(&r.digest)?;
+        s.write_all(&batch_token(&r.digest))?;
         s.write_all(cast_slice(q))?;
         s.write_all(cast_slice(order))?;
         clients.push(s);
@@ -178,7 +186,7 @@ fn remote(ports: &[String], r: &Router, q: &[f32], order: &[u16]) -> Result<Vec<
             header == [w as u8, ports.len() as u8],
             "Wrong worker or partition count"
         );
-        let mut bytes = vec![0u8; SLOTS * (8 + K * 12)];
+        let mut bytes = vec![0u8; SLOTS * (8 + K * wire::HIT_BYTES)];
         s.read_exact(&mut bytes)?;
         let mut input = &bytes[..];
         for row in &mut result {
@@ -187,10 +195,11 @@ fn remote(ports: &[String], r: &Router, q: &[f32], order: &[u16]) -> Result<Vec<
             row.scans += u64::from_le_bytes(id) as usize;
             for _ in 0..K {
                 let mut score = [0; 4];
-                input.read_exact(&mut id)?;
+                let mut doc_id = [0; wire::ID_BYTES];
+                input.read_exact(&mut doc_id)?;
                 input.read_exact(&mut score)?;
                 let h = Hit {
-                    id: i64::from_le_bytes(id),
+                    id: wire::decode_id(&doc_id, true),
                     score: f32::from_le_bytes(score),
                 };
                 ensure!(

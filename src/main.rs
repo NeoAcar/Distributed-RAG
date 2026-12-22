@@ -2,11 +2,13 @@ mod arrays;
 mod batch;
 mod bench;
 mod cloud;
+mod dim_study;
 mod full;
 mod index;
 mod pack;
 mod report;
 mod search;
+mod wire;
 use anyhow::{bail, ensure, Result};
 use serde_json::json;
 use std::{env, fs::File, path::Path};
@@ -34,6 +36,7 @@ fn query(root: &str, queries: &str, row: &str, probes: &str, hosts: &[String]) -
     Ok(())
 }
 const USAGE: &str = "distrag commands:
+  dim-study energy|bench|suite|single|balance [options]  (see dim-study --help)
   full-build DATA OUT
   label DATA CENTERS START
   freeze DATA CENTERS LABELS OUT
@@ -54,6 +57,7 @@ fn main() -> Result<()> {
     let op = argv.next().unwrap_or_default();
     let args: Vec<_> = argv.collect();
     match (op.as_str(), args.as_slice()) {
+        ("dim-study", _) => dim_study::run(&args),
         ("full-bench", [data, root, ports @ ..]) => {
             batch::bench(Path::new(data), Path::new(root), ports)
         }

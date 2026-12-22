@@ -1,0 +1,12 @@
+{"evaluation":3490,"evaluation_se":0.0005934405043259625,"independent_baseline":0.5,"permutation":"contiguous","rho_evaluation":0.4998891026629049,"rho_validation":0.4993487882383865,"validation":3490,"workers":2}
+{"evaluation":3490,"evaluation_se":0.0006218663891144018,"independent_baseline":0.5,"permutation":"random","rho_evaluation":0.4993651555295732,"rho_validation":0.49939301940359565,"validation":3490,"workers":2}
+{"evaluation":3490,"evaluation_se":0.0006148847567746406,"independent_baseline":0.5,"permutation":"magnitude","rho_evaluation":0.49804077289120047,"rho_validation":0.4976214136411081,"validation":3490,"workers":2}
+{"evaluation":3490,"evaluation_se":0.0006524407060575989,"independent_baseline":0.5,"permutation":"learned","rho_evaluation":0.5755102393968847,"rho_validation":0.5825092630292465,"validation":3490,"workers":2}
+{"evaluation":3490,"evaluation_se":0.0005181614260655878,"independent_baseline":0.25,"permutation":"contiguous","rho_evaluation":0.25049421333214594,"rho_validation":0.24963940328112136,"validation":3490,"workers":4}
+{"evaluation":3490,"evaluation_se":0.000529084712230303,"independent_baseline":0.25,"permutation":"random","rho_evaluation":0.24857719752899002,"rho_validation":0.246986446743796,"validation":3490,"workers":4}
+{"evaluation":3490,"evaluation_se":0.0005248597093183427,"independent_baseline":0.25,"permutation":"magnitude","rho_evaluation":0.24720053290773686,"rho_validation":0.24730035186979746,"validation":3490,"workers":4}
+{"evaluation":3490,"evaluation_se":0.000712126704674813,"independent_baseline":0.25,"permutation":"learned","rho_evaluation":0.3356845894969922,"rho_validation":0.34272805122630967,"validation":3490,"workers":4}
+{"evaluation":3490,"evaluation_se":0.00040310687715372734,"independent_baseline":0.125,"permutation":"contiguous","rho_evaluation":0.12494991028030915,"rho_validation":0.12455126436620458,"validation":3490,"workers":8}
+{"evaluation":3490,"evaluation_se":0.0004035366711039316,"independent_baseline":0.125,"permutation":"random","rho_evaluation":0.12416786059604094,"rho_validation":0.12322721675081208,"validation":3490,"workers":8}
+{"evaluation":3490,"evaluation_se":0.0004008372997329936,"independent_baseline":0.125,"permutation":"magnitude","rho_evaluation":0.12365976209063675,"rho_validation":0.1236112039717312,"validation":3490,"workers":8}
+{"evaluation":3490,"evaluation_se":0.0006870231321308057,"independent_baseline":0.125,"permutation":"learned","rho_evaluation":0.2022143525780102,"rho_validation":0.20696833518066976,"validation":3490,"workers":8}

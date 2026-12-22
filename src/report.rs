@@ -204,10 +204,18 @@ pub fn render() -> Result<()> {
         ),
         (
             "PRESENTATION.html",
-            include_str!("../scripts/deck-template.html"),
+            include_str!("../scripts/slides-template.html"),
         ),
     ] {
-        fs::write(Path::new(name), template.replace("/*RESULTS*/", &payload))?;
+        fs::write(
+            Path::new(name),
+            template
+                .replace(
+                    "<!--STORY-->",
+                    include_str!("../scripts/deck-template.html"),
+                )
+                .replace("/*RESULTS*/", &payload),
+        )?;
     }
     Ok(())
 }

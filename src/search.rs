@@ -1,6 +1,9 @@
 //! Persistent scatter/gather streams for a trusted private subnet.
 //! The wire format is shared with the Python reference, including its 32-byte build digest.
-use crate::index::{insert, Hit, Router, Shard, K};
+use crate::{
+    index::{insert, Hit, Router, Shard, K},
+    wire,
+};
 use anyhow::{ensure, Context, Result};
 use rayon::prelude::*;
 use std::{
@@ -25,7 +28,8 @@ fn handle(mut stream: TcpStream, r: &Router, shard: &Shard) -> Result<()> {
         }
         stream.read_exact(&mut digest[1..])?;
         ensure!(digest == r.digest, "Version mismatch");
-        let k = u32::from_be_bytes(receive(&mut stream)?) as usize;
+        let requested = u32::from_be_bytes(receive(&mut stream)?);
+        let k = (requested & !wire::COMPACT_FLAG) as usize;
         let n = u32::from_be_bytes(receive(&mut stream)?) as usize;
         ensure!(
             (1..=K).contains(&k) && n <= r.counts.len(),
@@ -50,11 +54,18 @@ fn handle(mut stream: TcpStream, r: &Router, shard: &Shard) -> Result<()> {
         ensure!(lists.windows(2).all(|p| p[0] != p[1]), "Repeated list");
         let (mut hits, scanned) = shard.search(r, &q, &lists)?;
         hits.truncate(k);
-        let mut reply = Vec::with_capacity(12 + 12 * hits.len());
-        reply.extend((hits.len() as u32).to_be_bytes());
+        let compact = requested & wire::COMPACT_FLAG != 0 && hits.iter().all(|h| wire::fits(h.id));
+        let id_bytes = if compact {
+            wire::ID_BYTES
+        } else {
+            wire::LEGACY_ID_BYTES
+        };
+        let mut reply = Vec::with_capacity(12 + (id_bytes + 4) * hits.len());
+        let count = hits.len() as u32 | if compact { wire::COMPACT_FLAG } else { 0 };
+        reply.extend(count.to_be_bytes());
         reply.extend((scanned as u64).to_be_bytes());
         for h in &hits {
-            reply.extend(h.id.to_le_bytes());
+            wire::append_id(&mut reply, h.id, compact)?;
         }
         for h in &hits {
             reply.extend(h.score.to_le_bytes());
@@ -96,7 +107,7 @@ impl Node {
             Self::Remote(stream) => {
                 let mut packet = Vec::with_capacity(40 + 4 * (q.len() + lists.len()));
                 packet.extend(r.digest);
-                packet.extend((K as u32).to_be_bytes());
+                packet.extend((K as u32 | wire::COMPACT_FLAG).to_be_bytes());
                 packet.extend((lists.len() as u32).to_be_bytes());
                 for x in q {
                     packet.extend(x.to_le_bytes());
@@ -106,15 +117,22 @@ impl Node {
                 }
                 stream.write_all(&packet)?;
                 let header = receive::<12>(stream)?;
-                let n = u32::from_be_bytes(header[..4].try_into()?) as usize;
+                let encoded = u32::from_be_bytes(header[..4].try_into()?);
+                let compact = encoded & wire::COMPACT_FLAG != 0;
+                let n = (encoded & !wire::COMPACT_FLAG) as usize;
+                let id_bytes = if compact {
+                    wire::ID_BYTES
+                } else {
+                    wire::LEGACY_ID_BYTES
+                };
                 let count = u64::from_be_bytes(header[4..].try_into()?) as usize;
                 ensure!(count == expected && n == K.min(count), "Incomplete scan");
-                let mut data = [0; 12 * K];
-                stream.read_exact(&mut data[..n * 12])?;
+                let mut data = [0; (wire::LEGACY_ID_BYTES + 4) * K];
+                stream.read_exact(&mut data[..n * (id_bytes + 4)])?;
                 let mut hits = Vec::with_capacity(n);
                 for i in 0..n {
-                    let id = i64::from_le_bytes(data[8 * i..8 * i + 8].try_into()?);
-                    let a = 8 * n + 4 * i;
+                    let id = wire::decode_id(&data[id_bytes * i..id_bytes * (i + 1)], compact);
+                    let a = id_bytes * n + 4 * i;
                     let score = f32::from_le_bytes(data[a..a + 4].try_into()?);
                     ensure!(score.is_finite(), "Nonfinite score");
                     hits.push(Hit { id, score });

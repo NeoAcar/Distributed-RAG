@@ -1,531 +1,255 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Distributed IVF search deck</title>
-<meta name="claude:search" content="A visual slide deck presenting a distributed vector search experiment over 8.84 million MS MARCO passages for retrieval-augmented generation. Viewers step through slides with arrow keys and use controls to explore probe counts, latency budgets, Spark K-means scaling and a load-balancing ablation. Bold white, black and vermilion charts in a 16:9 presentation, also known as a pitch deck or keynote.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Sofia+Sans+Condensed:wght@600;800&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#0d0d0d,#f6eee9);--soft:light-dark(#5b5652,#b9aca4);--line:light-dark(#e6e1dc,#33261f);--fill:light-dark(#f3efeb,#21160f);--hot:#ff4a1c;--hotink:light-dark(#d93a10,#ff6a40);--stage:light-dark(#e9e5e1,#050403)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-html,body{margin:0}
-body{background:var(--stage);color:var(--ink);font:17px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
-h1,h2,.big{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.02;letter-spacing:-.01em;margin:0}
-h1{font-size:76px}h2{font-size:48px;max-width:1100px}
-p{margin:.5em 0}b{font-weight:700}
-.k{color:var(--hotink);font-weight:600;font-size:16px;margin-bottom:10px}
-.lead{font-size:21px;color:var(--soft);max-width:60ch}
-.hot{color:var(--hotink)}
-.note{font-size:14px;color:var(--soft)}
-section{background:var(--bg);position:relative;overflow:hidden;padding:52px 64px 48px}
-.foot{position:absolute;left:64px;right:150px;bottom:20px;display:flex;justify-content:space-between;font-size:13px;color:var(--soft)}
-.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;margin-top:26px;align-items:start}
-.c3{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
-svg{display:block;width:100%;height:auto;overflow:visible}
-svg text{fill:var(--ink);font:14px "Instrument Sans",sans-serif}
-.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin-top:28px}
-.figs div{border-top:3px solid var(--ink);padding-top:10px}
-.figs .big{font-size:46px;display:block}
-.figs span{font-size:15px;color:var(--soft)}
-.seg{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
-.seg button{font:600 15px "Instrument Sans",sans-serif;min-height:44px;min-width:56px;padding:0 14px;border:2px solid var(--ink);background:transparent;color:var(--ink);border-radius:999px;cursor:pointer}
-.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
-.rows{display:grid;gap:9px;margin:8px 0}
-.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 6.5em;gap:12px;align-items:center;font-size:16px}
-.row i{display:block;height:26px;background:var(--ink);border-radius:2px;transition:width .4s}
-.row.h i{background:var(--hot)}
-.row em{font-style:normal;font-variant-numeric:tabular-nums;text-align:right;font-weight:600}
-.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:30px}
-.flow div{background:var(--fill);padding:18px 18px 20px;position:relative}
-.flow div.on{background:var(--hot);color:#fff}
-.flow .big{font-size:38px;display:block;margin:4px 0 6px}
-.flow small{font-size:15px;display:block;opacity:.85}
-table{border-collapse:collapse;width:100%;font-size:16px;font-variant-numeric:tabular-nums}
-th,td{text-align:right;padding:9px 8px;border-bottom:1px solid var(--line)}th{font-weight:600;color:var(--soft)}
-td:first-child,th:first-child{text-align:left}
-.scroll{overflow-x:auto}
-.cover{padding:0;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
-.cover .txt{padding:64px 0 56px 64px;display:flex;flex-direction:column;justify-content:space-between;z-index:1}
-.cover .art{background:var(--hot);position:relative;overflow:hidden}
-.cover .art svg{position:absolute;right:-50px;top:-30px;width:700px;height:780px}
-.cover .art p{position:absolute;left:28px;top:24px;color:#fff;font-size:14px;margin:0;max-width:30ch;background:var(--hot);padding:6px 8px 4px}
-.team{font-size:16px;color:var(--soft)}
-.dark{background:#0d0d0d;color:#f6eee9}.dark .lead,.dark .note,.dark .foot{color:#bdb3ac}.dark svg text{fill:#f6eee9}
-.quote{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;font-size:44px;line-height:1.05;margin:8px 0 14px}
-.psg{display:grid;grid-template-columns:3.6em minmax(0,1fr);gap:4px 14px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
-.psg .big{font-size:30px;color:var(--hotink)}
-.psg .big.ans{color:var(--hotink)}
-.list{margin:22px 0 0;padding:0;list-style:none;display:grid;gap:18px}
-.list li{display:grid;grid-template-columns:210px minmax(0,1fr);gap:20px;align-items:baseline;font-size:19px;border-top:1px solid var(--line);padding-top:14px}
-.list .big{font-size:44px;color:var(--hotink)}
-#nav{position:fixed;right:14px;bottom:12px;display:flex;gap:6px;align-items:center;z-index:5}
-#nav button{min-width:44px;min-height:44px;border:0;border-radius:999px;background:var(--hot);color:#fff;font:600 18px "Instrument Sans",sans-serif;cursor:pointer}
-#count{font-size:13px;color:var(--soft);padding:0 8px;font-variant-numeric:tabular-nums}
-#bar{position:fixed;left:0;top:0;height:4px;background:var(--hot);z-index:5;transition:width .3s}
-@media screen and (min-width:760px){
- .foot .pg{display:none}
- body{height:100vh;overflow:hidden}
- section{position:fixed;left:50%;top:50%;width:1280px;height:720px;transform:translate(-50%,-50%) scale(var(--s,1));opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s}
- section.on{opacity:1;visibility:visible}
-}
-@media (max-width:759px){
- #nav,#bar{display:none}
- section{padding:36px max(16px,5vw) 56px;border-bottom:8px solid var(--stage)}
- h1{font-size:44px}h2{font-size:34px}.lead{font-size:18px}
- .cols,.c3,.cover{grid-template-columns:minmax(0,1fr);gap:24px}
- .figs,.flow{grid-template-columns:repeat(2,minmax(0,1fr))}
- .figs .big{font-size:34px}
- .cover .txt{padding:36px 16px 24px;gap:28px}
- .cover .art{height:340px}.cover .art svg{width:520px;height:560px;right:-60px}
- .row{grid-template-columns:5.5em minmax(0,1fr) 5.5em;font-size:14px}
- .foot{left:16px;right:16px}
- .list li{grid-template-columns:4em minmax(0,1fr);font-size:16px}.list .big{font-size:34px}
-}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-@page{size:1280px 720px;margin:0}
+#story{--ink:#17273a;--sea:#006e69;--fire:#bc411d;--fog:#e1e9e8;color:var(--ink);font:25px/1.32 Arial,sans-serif;font-variant-numeric:tabular-nums}
+#story *{box-sizing:border-box}
+#story article{width:1280px;height:720px;background:#fffcf5;position:relative;padding:42px 66px;margin:auto;overflow:hidden}
+#story .cap,#story .foot{display:flex;justify-content:space-between;align-items:center;font:bold 17px monospace;letter-spacing:1px;text-transform:uppercase;color:var(--sea)}
+#story .cap{padding-bottom:16px;border-bottom:2px solid currentColor}
+#story h2{font:700 47px/1.08 Arial;letter-spacing:-2px;margin:28px 0 16px}
+#story p{margin:16px 0}
+#story .foot{position:absolute;bottom:34px;left:66px;right:66px;font-size:15px;letter-spacing:0}
+#story .next{position:absolute;bottom:80px;left:66px;right:66px;font:italic 28px Georgia;color:var(--fire);border-top:1px solid #bcc9c9;padding-top:16px}
+#story .two{display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:48px;min-height:365px}
+#story .big{font:bold 61px/1.1 Arial;letter-spacing:-3px;color:var(--sea);margin:12px 0}
+#story .eq{font:italic 29px/1.4 Georgia;background:#e2f1ea;border-left:5px solid var(--sea);padding:12px 18px;margin:16px 0}
+#story .term{background:#14293b;padding:25px;border-radius:10px;color:white;font:21px/1.42 'DejaVu Sans Mono',monospace;white-space:pre;text-align:center;margin:0}
+#story .term b{color:#82ebc4}
+#story .dim{font-size:19px;color:#425669}
+#story b{color:var(--sea)}
+#story .bar{display:grid;grid-template-columns:145px 1fr 135px;align-items:center;gap:14px;margin:13px 0;font-size:22px}
+#story .bar i{background:var(--fog)}
+#story .bar span{display:block;height:23px;background:var(--sea)}
+#story .bar:first-child span{background:var(--fire)}
+#story .row{display:grid;align-items:center;padding:8px 16px;border-bottom:1px solid #b9ceca;text-align:right;font-size:22px}
+#story .row>*:first-child{text-align:left}
+#story .row:first-child{background:var(--ink);color:white;font:bold 19px Arial}
+#story .row.mark{background:#cfeee1;color:#064d47;font-weight:bold}
+#story svg{width:100%;display:block}
+#story button{font:600 20px Arial;padding:8px 14px;color:var(--sea);border:1px solid var(--sea);border-radius:5px;margin:3px;background:white;cursor:pointer}
+#story button[aria-pressed=true]{background:var(--sea);color:white}
+#story .sheet{margin:0 auto}
+#story.deck .sheet,#story.deck article{display:none}
+#story.deck .sheet:has(.active),#story.deck article.active{display:block}
+#story.reader article{margin:18px auto;box-shadow:0 2px 10px #0733311a}
+#story.reader .sheet{width:1280px}
+#story .progress{display:flex;gap:6px}
+#story .progress i{width:12px;height:6px;background:#d4dfdf}
+#story .progress i.on{background:var(--sea)}
+#controls{position:fixed;bottom:0;right:0;display:flex;z-index:3}
+#controls button{background:#14293b;color:white;border:1px solid #869aa0;padding:5px 15px;cursor:pointer;font-size:18px}
 @media print{
- body{height:auto;overflow:visible;background:#fff;print-color-adjust:exact;-webkit-print-color-adjust:exact}
- #nav,#bar{display:none}
- section{position:relative;left:0;top:0;transform:none;opacity:1;visibility:visible;width:1280px;height:720px;break-after:page}
- section:last-of-type{break-after:auto}
+ #controls{display:none}
+ #story.deck .sheet,#story.deck article{display:block}
+ #story.deck article{break-after:page}
+ #story.deck .sheet:last-child article:last-child{break-after:auto}
+ #story.reader .sheet{break-after:page;padding-top:44px}
+ #story.reader article{box-shadow:none;margin:0 0 32px;border-bottom:1px solid #9cafaf}
+ #story.reader{zoom:0.59!important}
+ #story.deck{zoom:1!important}
 }
-@keyframes dash{to{stroke-dashoffset:-24}}
-.wire{stroke-dasharray:6 6;animation:dash 1s linear infinite}
 </style>
-</head>
-<body>
-<div id="bar"></div>
-<main id="deck">
-
-<section class="cover" aria-label="Title">
- <div class="txt">
-  <div>
-   <div class="k">YZV411E Big Data Analytics · Distributed IVF-Flat for RAG</div>
-   <h1 style="font-size:68px">Eight machines search 8.84&nbsp;million passages in under 24&nbsp;ms</h1>
-   <p class="lead" style="margin-top:18px;font-size:19px;max-width:34em;padding-right:24px">We indexed all of MS MARCO, trained the index with Spark and served it from eight Google Cloud workers. This deck covers how it works, what scaled, what didn't and how we verified it.</p>
-  </div>
-  <div>
-   <div class="figs" id="coverFigs" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px;max-width:560px"></div>
-   <p class="team" style="margin-top:22px">Ömer Faruk San · Mustafa Kerem Bulut · Mehmet Emin Acar</p>
-  </div>
- </div>
- <div class="art"><svg id="coverArt" viewBox="0 0 736 736" aria-hidden="true"></svg><p>Each square is one of 1,024 lists. One query at 64 probes reads only the white ones.</p></div>
-</section>
-
-<section aria-label="The problem">
- <div class="k">The problem</div>
- <h2>A RAG answer is only as good as the passages it retrieves</h2>
- <p class="lead">Every question becomes a 384-number vector. Retrieval has to find the ten closest of 8,841,823 passage vectors before the generator writes a single word.</p>
- <div class="flow">
-  <div><small>Question</small><span class="big">Text</span><small id="pq"></small></div>
-  <div><small>MiniLM encoder</small><span class="big">384 floats</span><small>Unit length, so cosine equals a dot product</small></div>
-  <div class="on"><small>Retrieval: this project</small><span class="big">Top 10 of 8.84M</span><small>The step we distributed</small></div>
-  <div><small>FLAN-T5 generator</small><span class="big">Answer</span><small>Reads the top three passages</small></div>
- </div>
- <div class="cols" style="margin-top:34px">
-  <div><span class="big hot" style="font-size:64px" id="madds"></span><p>multiply-adds to score one question against every passage: <b>13.58 GB</b> of vectors to stream through memory.</p></div>
-  <div><span class="big" style="font-size:64px" id="directExact"></span><p>p95 latency for that exhaustive scan on one worker VM. That is too slow for an interactive assistant, so we need to skip work, split it across machines, or both.</p></div>
- </div>
- <div class="foot"><span>The problem</span><span class="pg"></span></div>
-</section>
-
-<section aria-label="How IVF works">
- <div class="k">The idea: inverted file index</div>
- <h2>Group similar passages, then scan only the nearest groups</h2>
- <div class="cols c3">
-  <div>
-   <svg id="toy" viewBox="0 0 600 400" role="img" aria-label="Illustration of IVF probing"></svg>
-   <p class="note" id="toyNote"></p>
-  </div>
-  <div>
-   <p>K-means places <b>1,024 centroids</b>. Each passage joins the list of its nearest centroid. A query compares itself with the 1,024 centroids, then scans only the <b>probes</b> closest lists.</p>
-   <div class="seg" id="toyBtns" role="group" aria-label="Probe count"></div>
-   <div id="toyReal"></div>
-  </div>
- </div>
- <div class="foot"><span>How IVF works · numbers on the right are measured on the full corpus</span><span class="pg"></span></div>
-</section>
-
-<section aria-label="Building the index">
- <div class="k">Building the index with Spark</div>
- <h2>Train on a sample, then assign every passage</h2>
- <div class="flow">
-  <div><small>Sample</small><span class="big">131,072</span><small>Uniform, seed 411, 32 partitions</small></div>
-  <div class="on"><small>Spark MLlib K-means</small><span class="big">1,024 centroids</span><small>12 iterations, random init</small></div>
-  <div class="on"><small>Spark assignment</small><span class="big">270 blocks</span><small>Each task runs our Rust kernel</small></div>
-  <div><small>Freeze</small><span class="big">1,024 lists</span><small id="freezeNote"></small></div>
- </div>
- <div class="cols">
-  <div>
-   <p class="lead" style="font-size:19px">Training only needs a representative sample. Assigning is the heavy part: every one of the 8.84M vectors must be compared with all 1,024 centroids.</p>
-   <p>Spark ships each 32,768-row block to an executor, which calls a single-threaded Rust scorer and returns 16-bit list IDs. The driver checks every block and collects the labels in corpus order.</p>
-  </div>
-  <div>
-   <p class="note" style="margin:0 0 6px">List sizes are uneven, so equal numbers of lists can mean unequal work</p>
-   <div class="rows" id="listSizes"></div>
-  </div>
- </div>
- <div class="foot"><span>Index build</span><span class="pg"></span></div>
-</section>
-
-<section aria-label="Spark scaling">
- <div class="k">Spark: local vs distributed K-means</div>
- <h2>Assignment scales 5.5×, training stalls near 3×</h2>
- <div class="cols">
-  <div>
-   <svg id="sparkChart" viewBox="0 0 560 380" role="img" aria-label="Spark speedup by worker count"></svg>
-   <p class="note">Speedup over Spark local mode on one 2-vCPU worker VM. Each worker adds 2 vCPUs, so the dashed line is perfect scaling.</p>
-  </div>
-  <div>
-   <div class="seg" id="sparkBtns" role="group" aria-label="Spark stage"></div>
-   <div class="rows" id="sparkBars"></div>
-   <p id="sparkText" style="margin-top:16px"></p>
-   <p class="note">Every fit, local or distributed, produced byte-identical float32 centroids. All four assignment runs produced the same label hash.</p>
-  </div>
- </div>
- <div class="foot"><span>Spark scaling · isolated repeat fits, run one at a time</span><span class="pg"></span></div>
-</section>
-
-<section aria-label="Serving architecture">
- <div class="k">Serving: scatter and gather</div>
- <h2>Each worker owns whole lists and answers only for them</h2>
- <div class="cols c3">
-  <div><svg id="arch" viewBox="0 0 640 420" role="img" aria-label="Coordinator and eight workers"></svg></div>
-  <div>
-   <p><b>1. Route.</b> The coordinator compares the query with 1,024 centroids and picks the closest lists.</p>
-   <p><b>2. Scatter.</b> It sends the query only to workers that own a chosen list. A worker holds about 1.1M vectors in RAM.</p>
-   <p><b>3. Score.</b> Each worker scans its chosen lists and keeps a local top 10.</p>
-   <p><b>4. Gather.</b> At most ten ID–score pairs return from each worker. The coordinator merges them, breaking ties by passage ID.</p>
-   <p class="note">Ten per worker is enough: a passage ranked below tenth on its own worker is already beaten by ten others globally. Bars show rows each worker scored for the demo question.</p>
-  </div>
- </div>
- <div class="foot"><span>Architecture · 1 e2-standard-8 coordinator, 8 e2-highmem-2 workers, private TCP</span><span class="pg"></span></div>
-</section>
-
-<section aria-label="Worker scaling">
- <div class="k">Scaling the search</div>
- <h2>Eight workers scan the whole corpus 7.3× faster than one machine</h2>
- <div class="cols">
-  <div>
-   <div class="seg" id="scaleBtns" role="group" aria-label="Probe count"></div>
-   <div class="rows" id="scaleBars"></div>
-   <p class="note">p95 over 64 held-out queries after 4 warm-ups. Direct scans on one VM without a network hop. TCP timings include routing, network calls and the merge.</p>
-  </div>
-  <div>
-   <p id="scaleText" class="lead" style="font-size:20px;color:var(--ink)"></p>
-   <p>Exhaustive search is bandwidth bound, so splitting 13.58 GB across eight machines' RAM pays off almost linearly. At low probe counts each query does little work, so network and merge overhead dominate and extra workers add less.</p>
-   <p class="note">One TCP worker is slower than direct at low probes: it pays the network cost without sharing any work.</p>
-  </div>
- </div>
- <div class="foot"><span>Search latency · same index and queries for every path</span><span class="pg"></span></div>
-</section>
-
-<section aria-label="Speed versus quality">
- <div class="k">The real trade-off</div>
- <h2>Under the same latency budget, more workers can afford more probes</h2>
- <div class="cols c3">
-  <div><svg id="trade" viewBox="0 0 640 400" role="img" aria-label="Overlap against p95 latency"></svg>
-  <p class="note">Each dot is a probe setting: 4, 16, 64, 256 and exhaustive. Overlap@10 is the share of the exact top ten that the search returned.</p></div>
-  <div>
-   <p>Pick a p95 budget. Each path uses the most probes that stay under it.</p>
-   <div class="seg" id="budgetBtns" role="group" aria-label="Latency budget"></div>
-   <div class="scroll"><table id="budgetTable"></table></div>
-   <p id="budgetText" style="margin-top:14px"></p>
-  </div>
- </div>
- <div class="foot"><span>Quality at equal latency · 64 queries, no latency guarantee</span><span class="pg"></span></div>
-</section>
-
-<section aria-label="Load balancing ablation">
- <div class="k">Ablation: what if we don't balance lists?</div>
- <h2>Balancing evens out storage, but query load depends on which lists a query hits</h2>
- <div class="cols">
-  <div>
-   <p class="note" style="margin:0">Passages per worker, relative to an even 1/8 share</p>
-   <div id="shards"></div>
-   <p class="note">Balanced: largest list first, onto the least-loaded worker. Round-robin: list ID mod 8. Contiguous: 128 consecutive IDs per worker.</p>
-  </div>
-  <div>
-   <div class="seg" id="ablBtns" role="group" aria-label="Probe count"></div>
-   <p class="note" style="margin:4px 0">Rows on the busiest worker per query, mean</p>
-   <div class="rows" id="ablBusy"></div>
-   <p class="note" style="margin:12px 0 4px">p95 latency, run A</p>
-   <div class="rows" id="ablLat"></div>
-   <p id="ablText"></p>
-  </div>
- </div>
- <div class="foot"><span>Placement ablation · same vectors, lists and queries, only ownership changes</span><span class="pg"></span></div>
-</section>
-
-<section aria-label="Measuring twice">
- <div class="k">Measure twice</div>
- <h2>A second pass slowed every layout, so we compare only within a pass</h2>
- <div class="cols">
-  <div>
-   <p class="note" style="margin:0 0 4px">Exhaustive scan, p95 ms · dark = run A, orange = run B (reverse order)</p>
-   <svg id="drift0" viewBox="0 0 560 190" role="img" aria-label="Run A versus run B, exhaustive"></svg>
-   <p class="note" style="margin:16px 0 4px">64 probes, p95 ms</p>
-   <svg id="drift64" viewBox="0 0 560 190" role="img" aria-label="Run A versus run B, 64 probes"></svg>
-  </div>
-  <div>
-   <p class="lead" id="driftText" style="color:var(--ink);font-size:20px"></p>
-   <p>Cloud VMs share hardware, so time-varying noise like this can make a weak effect look strong. We ran the ablation forward, then in reverse order, and kept both runs.</p>
-   <p>The scan counts are deterministic and identical across passes. Only the clock moved. Balancing kept the lower p95 at 64 probes in <b id="winCount"></b> passes, but 64 queries per setting cannot establish significance.</p>
-  </div>
- </div>
- <div class="foot"><span>Run-order drift · e2 shared-core class VMs</span><span class="pg"></span></div>
-</section>
-
-<section aria-label="End to end demo">
- <div class="k">End to end on the full cloud index</div>
- <h2>Retrieval found the answer, but the small generator fumbled it</h2>
- <div class="cols">
-  <div>
-   <p class="note" style="margin:0">Question</p>
-   <p class="quote" id="dq"></p>
-   <p class="note" style="margin:0">FLAN-T5-small answered</p>
-   <p class="quote hot" id="da"></p>
-   <p id="dscan" class="note"></p>
-   <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:10px">
-    <p class="note" style="margin:0">Reworded follow-up, local replay of the same full index</p>
-    <p style="font-size:19px;margin:4px 0"><b id="rq"></b> → <b class="hot" id="ra"></b></p>
-   </div>
-  </div>
-  <div id="dp"></div>
- </div>
- <div class="foot"><span>RAG demo · MiniLM encoder, 64 probes, 8 workers, FLAN-T5-small on a laptop CPU</span><span class="pg"></span></div>
-</section>
-
-<section aria-label="Verification">
- <div class="k">Did distribution change the answers?</div>
- <h2>Every layout returned exactly the same results</h2>
- <ul class="list" id="checks"></ul>
- <div class="foot"><span>Correctness checks · enforced by the report generator before rendering</span><span class="pg"></span></div>
-</section>
-
-<section class="dark" aria-label="Findings">
- <div class="k">Findings</div>
- <h2 style="max-width:26ch">Skip work first, then split what is left</h2>
- <ul class="list" id="findings"></ul>
- <p class="note" style="margin-top:22px">Limits: one client at a time, data already in RAM, a single region and 64 queries per setting. Concurrent load, cold starts and index updates need separate experiments.</p>
- <div class="foot"><span>Distributed IVF-Flat for RAG · YZV411E</span><span class="pg"></span></div>
-</section>
-
-</main>
-<div id="nav"><button id="prev" aria-label="Previous slide">←</button><span id="count"></span><button id="next" aria-label="Next slide">→</button></div>
+<div id="story"></div>
 <script>
-const d=/*RESULTS*/;
-{
-const {paths:c,freeze:f,repeat:fit,assign,audit:a,cache,demo,replay}=d;
-const $=id=>document.getElementById(id);
-const n=x=>Number(x).toLocaleString('en-US');
-const fx=(x,k=1)=>Number(x).toFixed(k);
-const pct=x=>(x*100).toFixed(1)+'%';
-const esc=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const lat=x=>x>=100?n(Math.round(x))+' ms':fx(x,x<10?2:1)+' ms';
-const rows=f.rows,P=[4,16,64,256];
-const seg=(id,opts,init,fn)=>{const el=$(id);el.innerHTML=opts.map(([v,l])=>'<button type="button" data-v="'+v+'">'+l+'</button>').join('');
- const set=v=>{for(const b of el.children)b.setAttribute('aria-pressed',String(b.dataset.v===String(v)));fn(v)};
- el.onclick=e=>{const b=e.target.closest('button');if(b)set(b.dataset.v)};set(init)};
-const bars=(id,items,fmt,hi)=>{const m=Math.max(...items.map(x=>x[1]));$(id).innerHTML=items.map(([l,v],i)=>'<div class="row'+(hi(i)?' h':'')+'"><span>'+l+'</span><span><i style="width:'+Math.max(1,v/m*100)+'%"></i></span><em>'+fmt(v)+'</em></div>').join('')};
-const NS='http://www.w3.org/2000/svg';
+(()=>{
+const {paths:c,freeze:f,repeat:fit,assign,demo,replay}=d;
+const root=document.getElementById('story'),deck=!document.body.hasAttribute('data-report');
+root.className=deck?'deck':'reader';
+const n=x=>Math.round(x).toLocaleString('en-US'),ms=x=>x.toFixed(2),pc=x=>(100*x).toFixed(1)+'%',esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;');
+const exact=c.direct[0],v=c.lpt8[64],paths=['direct','lpt1','lpt2','lpt4','lpt8'],labels=['Direct','TCP × 1','TCP × 2','TCP × 4','TCP × 8'],P=[1,2,4,8],ps=[4,16,64,256,1024];
+const two=(a,b)=>`<div class="two"><div>${a}</div><div>${b}</div></div>`,term=t=>`<div class="term">${t}</div>`,eq=t=>`<div class="eq">${t}</div>`,big=t=>`<div class="big">${t}</div>`,dim=t=>`<div class="dim">${t}</div>`;
+const bars=(names,vals,unit=' ms',fmt=ms)=>'<div>'+vals.map((x,i)=>`<div class="bar">${names[i]}<i><span style="width:${100*x/Math.max(...vals)}%"></span></i>${fmt(x)}${unit}</div>`).join('')+'</div>';
+const table=(head,rows,highlight=-1)=>[head,...rows].map((row,i)=>`<div class="row ${i===highlight+1&&i?'mark':''}" style="grid-template-columns:1.25fr repeat(${row.length-1},1fr)">${row.map(z=>'<span>'+z+'</span>').join('')}</div>`).join('');
+const slides=[],add=(part,title,body,next,foot='MS MARCO   /   8,841,823 passages   /   64 evaluation queries')=>slides.push({part,title,body,next,foot});
+const svg=(title,content)=>`<svg role="img" aria-label="${title}" viewBox="0 0 540 310" font-family="Arial" font-size="19" fill="#17273a">${content}</svg>`;
+const line=(x,y,a,b,color='#c6d1d1',dash='',width=2)=>`<path d="M${x} ${y} L${a} ${b}" fill="none" stroke="${color}" stroke-width="${width}" stroke-dasharray="${dash}"/>`;
+const txt=(x,y,s,color='#17273a',anchor='middle')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}">${s}</text>`;
+const dot=(x,y,r,color)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${color}"/>`;
+const sea='#006e69',fire='#bc411d',ink='#17273a';
+const angle=svg('Unit vectors with two candidate passages',`<path d="M65 230 A210 210 0 0 1 485 230" fill="none" stroke="#a7bcba" stroke-dasharray="5 6"/>`+
+[[485,230,ink,'Query',460,266],[457,125,sea,'A   0.87',468,102],[127,82,fire,'B   −0.71',94,57]].map(([x,y,k,t,a,b])=>line(275,230,x,y,k,'',5)+dot(x,y,7,k)+txt(a,b,t,k)).join('')+dot(275,230,6,ink)+txt(275,265,'0')+`<path d="M350 230 A75 75 0 0 0 340 192" fill="none" stroke="${sea}" stroke-width="3"/>`+txt(376,212,'30°',sea));
+add('01   /   Distributed IVF-Flat for RAG     ·     One VM','Which ten passages answer the question?',two(
+term(`“Does salt raise the boiling
+ point of water?”
+             ↓
+      <b>MiniLM · 384 floats</b>
+             ↓
+     8,841,823 passages
+             ↓
+      10 closest matches`),
+`A company has millions of passages. We embed each once and keep its vector in memory.<p>When a question arrives, we embed it in the same space.</p><b>First idea</b>   Compare it with everything.`),
+'How do we turn “close in meaning” into a number?','YZV411E   /   Ömer Faruk San · Mustafa Kerem Bulut · Mehmet Emin Acar');
+add('01   /   One VM     ·     The score','Smaller angle, higher score',two(angle,`Normalize each vector to length one. Cosine similarity becomes a dot product.${eq('cos θ = q · x = ∑ⱼ qⱼ xⱼ')}A scores higher than B. Keep the ten largest scores, breaking ties by smaller passage ID.<p>${dim('Two dimensions here. The benchmark uses 384.')}</p>`),'Can a fast matrix multiplication save us from reading every passage?');
+add('01   /   One VM     ·     The baseline','A faster loop still touches every row',two(term(`   Passage matrix     Query
+  ┌                 ┐   ┌   ┐
+  │ x₁   ···   x₃₈₄ │   │ q₁│
+  │        ⋮        │ × │ ⋮ │
+  │   8.84M rows    │   │q₃₈₄│
+  └                 ┘   └   ┘
+             ↓
+  <b>8.84M scores → top 10</b>`),
+`A vectorized scan can score blocks at once. The Rust baseline keeps a running top ten.${eq('Work ∝ N × d   ·   8.84M × 384')}That means 3.40 billion coordinate products and 13.58 GB of vector data per query.${big(ms(exact.p95_ms)+' ms')}${dim('Direct p95 on one 2-vCPU cloud worker VM.')}`),'What if two machines each read half of the rows?','Warm memory · one request at a time · p95 is the 95th percentile of retrieval time');
+add('02   /   Multiple VMs     ·     Exact search','Send the question to the data',two(term(`         <b>one query</b>
+       ┌─────┴─────┐
+       ▼           ▼
+   Worker A    Worker B
+   4.42M rows  4.42M rows
+       │           │
+    best 10     best 10
+       └─────┬─────┘
+             ▼
+    <b>merge 20 → best 10</b>`),
+`Each worker keeps its own rows in memory. Both score the query at the same time.<p><b>Why only ten?</b> If a passage ranks 11th on A, ten passages on A already beat it globally.</p>Even if all ten winners live on one worker, the merge still finds them.`),'What crosses the network while the workers search?');
+add('02   /   Multiple VMs     ·     Communication','The corpus stays in RAM',two(
+term(`Coordinator            Worker
+     │                    │
+     │  query + header    │
+     ├── <b>1,576 bytes</b> ────►│
+     │                    │ scan
+     │  10 IDs + scores   │
+     │◄── <b>132 bytes</b> ──────┤
+     │                    │`),
+`A request contains 384 floats and a 40-byte header. A reply has a 12-byte header and ten 12-byte ID–score pairs.${eq('Bytes = P × (1,576 + 132)')}${big(n(8*1708)+' bytes')}${dim('Eight workers, one exhaustive query. Application payload only, excluding transport and startup.')}`),'Small messages still cost time. How close can we get to an eightfold speedup?');
 
-// Cover
-$('coverFigs').innerHTML=[[n(rows),'passages indexed'],['13.58 GB','of float32 vectors'],['1,024','IVF lists'],[pct(c.lpt8[64].overlap),'exact top-10 found at 64 probes']].map(([v,l])=>'<div><span class="big">'+v+'</span><span>'+l+'</span></div>').join('');
-{
- let s=7;const r=()=>(s=(s*16807)%2147483647)/2147483647;
- const cells=[];for(let y=0;y<32;y++)for(let x=0;x<32;x++)cells.push({x,y,j:r(),o:.08+r()*.32});
- const q={x:12.3,y:17.6};
- const near=cells.map((e,i)=>[Math.hypot(e.x-q.x,e.y-q.y)+e.j*2.2,i]).sort((p,q)=>p[0]-q[0]).slice(0,64).map(p=>p[1]);
- const hit=new Set(near);
- $('coverArt').innerHTML=cells.map((e,i)=>'<rect x="'+e.x*23+'" y="'+e.y*23+'" width="20" height="20" fill="'+(hit.has(i)?'#fff':'rgba(60,8,0,'+e.o.toFixed(2)+')')+'"/>').join('');
+function plot(title,series){
+ const X=p=>54+(p-1)*63,Y=s=>258-s*28;
+ let body=[0,2,4,6,8].map(y=>line(54,Y(y),495,Y(y))+txt(28,Y(y)+6,y+'×')).join('');
+ body+=P.map(p=>txt(X(p),283,p)).join('')+txt(280,305,'Workers');
+ for(const [label,color,values] of series){
+ body+=values.map((z,i)=>(i?line(X(P[i-1]),Y(values[i-1]),X(P[i]),Y(z),color,label==='Ideal'?'7 6':'',3):'')+dot(X(P[i]),Y(z),5,color)).join('');
+ }
+ return svg(title,body)+dim(series.map(([s,k])=>`<strong style="color:${k}">● ${s}</strong>`).join('　'));
 }
-
-// Problem
-$('pq').textContent='“'+demo.question+'”';
-$('madds').textContent=(rows*384/1e9).toFixed(2)+' billion';
-$('directExact').textContent=lat(c.direct[0].p95_ms);
-
-// IVF toy
-{
- let s=411;const r=()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
- const g=()=>Math.sqrt(-2*Math.log(r()+1e-9))*Math.cos(2*Math.PI*r());
- const W=600,H=400,cen=[];
- while(cen.length<48){const p={x:30+r()*(W-60),y:25+r()*(H-50)};if(cen.every(q=>Math.hypot(p.x-q.x,p.y-q.y)>52))cen.push(p)}
- const pts=[];
- for(let i=0;i<1300;i++){const k=cen[Math.floor(r()*48)];const x=Math.min(W-4,Math.max(4,k.x+g()*24)),y=Math.min(H-4,Math.max(4,k.y+g()*24));
-  let b=0,bd=1e9;cen.forEach((q,j)=>{const dd=Math.hypot(x-q.x,y-q.y);if(dd<bd){bd=dd;b=j}});pts.push({x,y,l:b})}
- const q={x:W*.52,y:H*.47};
- const dist=p=>Math.hypot(p.x-q.x,p.y-q.y);
- const top=pts.map((p,i)=>[dist(p),i]).sort((u,v)=>u[0]-v[0]).slice(0,10).map(u=>u[1]);
- const order=cen.map((p,i)=>[dist(p),i]).sort((u,v)=>u[0]-v[0]).map(u=>u[1]);
- const toyK={4:1,16:2,64:5,256:14,0:48};
- const draw=v=>{
-  const k=toyK[v],on=new Set(order.slice(0,k));
-  let h=pts.map(p=>'<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="3" fill="'+(on.has(p.l)?'var(--hot)':'var(--line)')+'"/>').join('');
-  h+=cen.map((p,i)=>'<path d="M'+(p.x-5)+' '+p.y+'h10M'+p.x+' '+(p.y-5)+'v10" stroke="'+(on.has(i)?'var(--ink)':'var(--soft)')+'" stroke-width="2"/>').join('');
-  let found=0;
-  h+=top.map(i=>{const p=pts[i],ok=on.has(p.l);if(ok)found++;return '<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="8" fill="none" stroke="'+(ok?'var(--ink)':'var(--hot)')+'" stroke-width="2.5"'+(ok?'':' stroke-dasharray="3 3"')+'/>'}).join('');
-  h+='<path d="M'+q.x+' '+(q.y-13)+'L'+(q.x+11)+' '+(q.y+8)+'L'+(q.x-11)+' '+(q.y+8)+'Z" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/><text x="'+(q.x+24)+'" y="'+(q.y+30)+'" font-weight="700" stroke="var(--bg)" stroke-width="4" paint-order="stroke">query</text>';
-  $('toy').innerHTML=h;
-  $('toyNote').textContent='2-D illustration: '+k+' of 48 groups scanned, '+found+' of 10 true nearest neighbours found. Orange dots get scanned; dashed orange rings are missed neighbours.';
-  const R=c.lpt8[v];
-  $('toyReal').innerHTML='<p class="note" style="margin:10px 0 4px">On the real index, '+(v==0?'exhaustive scan':v+' of 1,024 lists')+'</p><div class="figs" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:6px">'+
-   [[pct(R.scanned/rows),'of passages scanned'],[pct(R.overlap),'of exact top 10 found'],[lat(c.direct[v].p95_ms),'p95 on one VM'],[lat(R.p95_ms),'p95 on 8 workers']].map(([x,l])=>'<div><span class="big" style="font-size:38px">'+x+'</span><span>'+l+'</span></div>').join('')+'</div>';
- };
- seg('toyBtns',[[4,'4'],[16,'16'],[64,'64'],[256,'256'],[0,'All']],64,draw);
+const ideal=['Ideal','#697789',P],speed=p=>P.map(w=>c.direct[p].p95_ms/c['lpt'+w][p].p95_ms);
+add('02   /   Multiple VMs     ·     Strong scaling','How much faster is the same job?',two(plot('Exact search speedup versus ideal scaling',[ideal,['Measured',sea,speed(0)]]),
+`Hold the corpus fixed. Let T be p95 latency and P the number of worker VMs.${eq('S(P) = Tdirect / T(P) <br> Efficiency = S(P) / P')}Eight workers take <b>${ms(c.lpt8[0].p95_ms)} ms</b>. That gives ${ms(speed(0)[3])}× speedup and ${pc(speed(0)[3]/8)} efficiency.<p>${dim('Direct uses one VM. The point at P = 1 adds TCP and a separate coordinator. Timing variation can put it above 1×.')}</p>`),'We still score all 8.84 million passages. Can one VM win by skipping work?','One 2-vCPU VM per worker · separate 8-vCPU coordinator for TCP · first sweep');
+const clusters=[[91,80],[270,70],[451,83],[92,228],[275,226],[448,220]];
+function field(count){
+ return svg('Illustrative clusters with selected lists highlighted',clusters.map(([x,y],i)=>{
+ const active=[1,4,0,3,2,5].indexOf(i)<count,k=active?sea:'#a8b5bf';
+ return Array.from({length:36},(_,j)=>dot(x+Math.cos(2.4*j)*10*Math.sqrt(j),y+Math.sin(2.4*j)*9*Math.sqrt(j),4,k)).join('')+dot(x,y,13,ink)+txt(x,y+6,'ABCDEF'[i],'white');
+ }).join('')+dot(239,139,10,fire)+txt(206,145,'q',fire));
 }
+add('03   /   One VM     ·     IVF-Flat','Group passages before the query arrives',two(field(0),`<b>Offline</b>　K-means assigns each passage to its nearest centroid. Recompute the means and repeat during training.<p>Store a list of passages under each centroid. This is an inverted file index, or <b>IVF</b>.</p>“Flat” means each list keeps the original float vectors.`),'What if we score only the lists near the query?','Illustration · 6 centroids in 2D   /   Experiment · 1,024 centroids in 384D');
+add('03   /   One VM     ·     Routing','Probe a few lists and skip the rest',two('<div id="fieldView"></div><div id="toy"></div>',`Rank centroids by squared Euclidean distance. Probe the nearest <b>nprobe</b> lists. Score every member by dot product.${eq('Scores ≈ L + N × nprobe / L')}${dim('L is the number of lists. This estimate assumes equal list sizes.')}<p>At 64 of 1,024 lists we expect 6.25% of rows. The queries actually scanned <b>${pc(v.scanned/f.rows)}</b>.</p>`),'Can the closest passage belong to a list we skipped?','Toy routing · green lists are scanned · grey lists are skipped · orange is the query');
+const border=svg('The nearest passage is across a list boundary',`<rect x="10" y="15" width="260" height="270" fill="#d9eee6"/><rect x="270" y="15" width="260" height="270" fill="#e5e9ef"/>`+line(270,15,270,285,ink,'6 5')+txt(120,52,'List A',sea)+txt(420,52,'List B')+[[110,150],[430,150]].map(([x,y])=>dot(x,y,10,ink)+txt(x,y+36,'mean')).join('')+[[56,94],[86,190],[188,166],[300,135],[500,174],[490,141]].map(([x,y])=>dot(x,y,7,x<270?sea:ink)).join('')+dot(253,140,9,fire)+txt(238,115,'q',fire)+line(253,140,300,135,fire)+`<circle cx="253" cy="140" r="70" fill="none" stroke="${fire}" stroke-dasharray="5 5" stroke-width="2"/>`+txt(365,116,'closest hit',fire)+txt(138,254,'searched',sea)+txt(400,254,'skipped'));
+add('03   /   One VM     ·     Approximation','The nearest mean can hide the best hit',two(border,`The orange query sits just inside A. Its closest passage is in B.<p>With one probe, we miss it. With two, we recover it.</p>${eq('Overlap@10 = |IVF₁₀ ∩ Exact₁₀| / 10')}${dim('A fixed probe cutoff offers no exact guarantee. Scanning every list recovers exact search.')}`),'How much quality does one VM trade for speed?','Illustration · the dashed circle reaches the best hit in A · a closer point lies in B');
+add('03   /   One VM     ·     Measured trade-off','Can one VM beat eight workers?',
+table(['Search','Mean rows','Overlap@10','Recall@10','p95 ms'],[0,...ps].map(p=>{const r=c.direct[p];return [p?n(p)+' probes':'Exact',n(r.scanned),pc(r.overlap),pc(r.recall),ms(r.p95_ms)]}),3)+
+`<p>64 probes on one VM take <b>${ms(c.direct[64].p95_ms)} ms</b>. An exhaustive scan on eight took ${ms(c.lpt8[0].p95_ms)} ms.</p>${dim('Overlap compares with exact neighbors. Recall compares with human labels.')}`,
+'If one VM can already skip most rows, why distribute IVF?');
+add('04   /   Multiple VMs     ·     Distributed IVF','Route once and split the selected work',two(term(`        <b>q → nearest means</b>
+        B, E, A, D
+        ┌────┴─────┐
+        ▼          ▼
+    q + B,A      q + E,D
+    Worker 1     Worker 2
+    A B <s>C</s>        D E <s>F</s>
+        └────┬─────┘
+             ▼
+       <b>global top 10</b>`),
+`The coordinator knows every list’s owner. It groups selected list IDs by worker and sends requests in parallel.<p>Only owners with work receive the query. Each list ID adds four bytes.</p><b>At 4 probes</b> we contacted ${c.lpt8[4].fanout.toFixed(1)} workers on average. At 64 we contacted all eight.`),'Do more workers help equally at every probe count?','Illustration · each list lives on one worker · skipped lists stay in memory');
+add('04   /   Multiple VMs     ·     Scaling by probe count','Less work leaves less room to scale',two('<div id="curve"></div><div id="probeButtons"></div>','<div id="curveText"></div>'),
+'If the time limit stays fixed, can extra workers buy us better results?','Speedup relative to direct search at the same probe count · p95 · first sweep');
+add('04   /   Multiple VMs     ·     Quality at fixed latency','How many lists fit in the same time?',`<div id="limits"></div><div id="budgetGrid"></div><p id="limitNote"></p>`,
+'The coordinator waits for every reply. What if one worker gets most of the work?','Largest tested probe count within p95 target · first sweep · dash = none');
+add('05   /   Load balancing     ·     Waiting for replies','The last reply sets the finish time',two(
+svg('Illustrative parallel timeline with three workers waiting for the fourth',
+[58,72,140,49].map((t,i)=>{const y=55+55*i;return txt(30,y+6,'W'+(i+1))+line(72,y,72+t*2.75,y,sea,'',19)+line(72+t*2.75,y,457,y,'#c6d1d1','5 5',3)+txt(95+t*2.75,y-15,t+' ms')}).join('')+line(457,20,457,260,fire,'6 4')+txt(457,287,'merge',fire)+txt(72,287,'send')),
+'Suppose four workers start together. Three finish in less than 75 ms. The last one takes 140 ms.'+eq('Parallel wait = max(58, 72, 140, 49)')+'The coordinator waits 140 ms before the final merge. Skipping the last reply could lose all ten winners.'),
+'Can we see this imbalance in the work assigned to our real workers?','Illustrative timings · dotted lines show idle time · all selected lists must be searched');
+const scans=demo.scans;
+add('05   /   Load balancing     ·     The slowest reply','Equal storage can still leave one worker busy',two(
+bars(scans.map((_,i)=>'Worker '+(i+1)),scans,'',n),
+`One real query about salt and water selected 64 lists. Each bar counts the passages scored on one VM.${eq('T ≈ route + maxᵢ(networkᵢ + scanᵢ) + merge')}The busiest worker scored <b>${ms(Math.max(...scans)*8/scans.reduce((a,b)=>a+b))}× the average</b>. We wait for its top ten.<p>${dim('Row counts describe work. They are not individual worker timings.')}</p>`),'Can we prevent this by assigning the biggest lists first?','Live RAG example · eight workers · balanced placement · outside the timing sweep');
 
-// Build
-$('freezeNote').textContent='Written once in list order, '+fx(f.total_s,0)+' s to pack';
-bars('listSizes',[['Largest list',f.max_list],['Average',rows/f.nlist],['Smallest list',f.min_list]],v=>n(Math.round(v)),i=>i===0);
+const policies=['lpt8','roundrobin8','contiguous8'],policy=['Balanced','Round-robin','Contiguous'];
+add('05   /   Load balancing     ·     Placement','Give the largest list to the lightest worker',two(
+term(`List sizes   9  8  7  3  2  1
 
-// Spark
-{
- const K=['local','2','4','8'],H=[1,2,4,8],names=['Local','2 VMs','4 VMs','8 VMs'];
- const fitS=K.map(k=>fit.local.fit_s/fit[k].fit_s),asS=K.map(k=>assign.local.assign_s/assign[k].assign_s);
- const W=560,Hh=380,m={l:44,r:110,t:14,b:40},X=i=>m.l+i/3*(W-m.l-m.r),Y=v=>Hh-m.b-v/8*(Hh-m.t-m.b);
- let s='';
- for(const v of [0,2,4,6,8])s+='<line x1="'+m.l+'" x2="'+(W-m.r)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/><text x="'+(m.l-10)+'" y="'+(Y(v)+5)+'" text-anchor="end" fill="var(--soft)">'+v+'×</text>';
- H.forEach((h,i)=>s+='<text x="'+X(i)+'" y="'+(Hh-12)+'" text-anchor="middle" fill="var(--soft)">'+names[i]+'</text>');
- const line=(ys,col,dash,w,label)=>'<polyline points="'+ys.map((v,i)=>X(i)+','+Y(v)).join(' ')+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="7 6"':'')+'/>'+
-  (dash?'':ys.map((v,i)=>'<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="5" fill="'+col+'"/>').join(''))+'<text x="'+(X(3)+12)+'" y="'+(Y(ys[3])+5)+'" font-weight="700" fill="'+col+'">'+label+'</text>';
- s+=line(H,'var(--soft)',1,2,'Perfect 8×')+line(asS,'var(--hot)',0,4,'Assign '+fx(asS[3],2)+'×')+line(fitS,'var(--ink)',0,4,'Fit '+fx(fitS[3],2)+'×');
- $('sparkChart').innerHTML=s;
- seg('sparkBtns',[['fit','Fit centroids'],['assign','Assign 8.84M rows']],'assign',v=>{
-  const sec=K.map(k=>v==='fit'?fit[k].fit_s:assign[k].assign_s);
-  bars('sparkBars',names.map((l,i)=>[l,sec[i]]),x=>fx(x,1)+' s',i=>i===0);
-  $('sparkText').innerHTML=v==='fit'
-   ?'Training works on only 131,072 rows in 32 partitions. Past four workers each executor gets just a few partitions and per-iteration coordination dominates: 4 → 8 workers saved only <b>'+pct(1-fit[8].fit_s/fit[4].fit_s)+'</b>.'
-   :'Assignment is embarrassingly parallel: 270 independent blocks, no shuffle. Eight workers finished in <b>'+fx(assign[8].assign_s,1)+' s</b> instead of '+fx(assign.local.assign_s,1)+' s, '+fx(asS[3],2)+'× faster.';
- });
+Contiguous
+ A   9 + 8 + 7   = 24
+ B   3 + 2 + 1   =  6
+
+<b>Largest first</b>
+ A   9 + 3 + 2 + 1 = 15
+ B   8 + 7         = 15`),
+`List sizes in the real index range from <b>${n(f.min_list)} to ${n(f.max_list)}</b> rows.<p>Contiguous placement gives each worker 128 adjacent IDs. Round-robin cycles through the workers.</p>Balanced placement sorts by size and repeatedly chooses the worker with the fewest stored rows.`),'What changes if we turn balancing off and keep the same index?','Toy example · six whole lists · two workers · no replication');
+add('05   /   Load balancing     ·     Controlled comparison','Does balancing make queries faster?',
+dim('Eight VMs · 64 probes · same lists and query order · pass B reverses placement order')+
+'<br>'+table(['Policy','Shard gap','Busiest¹','p95 A · ms','p95 B · ms'],policies.map((k,i)=>{const loads=f.layouts[k].loads;return [policy[i],n(Math.max(...loads)-Math.min(...loads)),n(c[k][64].mean_busiest),ms(c[k][64].p95_ms),ms(c[k+'b'][64].p95_ms)]}),0)+
+`<p>Balanced beat round-robin twice. Contiguous was fastest in pass B despite having the biggest storage gap. Which lists get probed together also matters.</p>${dim('Shard gap = largest minus smallest shard, in rows. ¹ Mean of the busiest worker’s row count per query. Compare within each pass because timing shifted between runs.')}`,
+'We have measured the online search. How expensive was building the index?');
+const modes=['local','2','4','8'],gain=(data,field)=>modes.map(k=>data.local[field]/data[k][field]);
+add('06   /   Offline build     ·     Distributed K-means','Share the centroids and combine partial sums',two(
+term(`  <b>same centroids</b>
+      ┌─────┴─────┐
+      ▼           ▼
+   partition   partition
+    assign      assign
+   sums + n    sums + n
+      └─────┬─────┘
+            ▼
+  <b>new means → repeat</b>`),
+`MLlib trains 1,024 means on a seeded sample of <b>131,072</b> passages for 12 iterations.${eq('New mean = ∑ worker sums / ∑ counts')}Then Spark schedules 270 blocks. Rust assigns <b>all 8,841,823 rows</b> to their closest mean. The coordinator packs the lists once.`),'Which stage makes better use of eight workers?','Conceptual K-means update · Spark runs offline · Rust serves the queries');
+add('06   /   Offline build     ·     Scaling','Full assignment scales better than fitting',two(
+plot('Speedup of centroid fitting and full assignment',[ideal,['Fit',fire,gain(fit,'fit_s')],['Assign',sea,gain(assign,'assign_s')]]),
+table(['VMs','Fit · s','Assign · s'],modes.map((k,i)=>[i?P[i]:'1 local',ms(fit[k].fit_s),ms(assign[k].assign_s)]),3)+
+`<p><b>${ms(gain(fit,'fit_s')[3])}× fit · ${ms(gain(assign,'assign_s')[3])}× assignment</b></p>${dim('Spark local[2] ran on one cloud worker. Fit needs repeated synchronization. Once means are fixed, blocks can be assigned independently.')}`),
+'Where does scaling eventually stop?','Isolated fit repeat · one assignment run per configuration · two vCPUs per worker');
+add('06   /   Scaling limits     ·     Amdahl’s law','Parallel workers cannot divide every cost',two('<div id="amd"></div><div id="fractions"></div>',
+`Suppose a fraction s of one machine’s time stays serial. The rest divides perfectly among P workers.${eq('S(P) = 1 / (s + (1 − s) / P)')}<div id="bound"></div><p>${dim('This model assumes fixed work. Weak scaling instead grows the corpus with P and asks whether latency stays flat. We held the corpus fixed.')}</p>`),
+'What did each change contribute on our actual workload?','Illustrative model · extra network and scheduling costs can reduce speedup further');
+add('07   /   Retrieval to generation','Did the answer use the retrieved evidence?',two(
+term('     Question → MiniLM\n             ↓\n    64 lists · 8 workers\n             ↓\n     <b>'+n(demo.scans.reduce((a,b)=>a+b))+' rows scored</b>\n             ↓\n     3 passages → FLAN-T5'),
+'The open question asked how salt affects boiling. Passage 2 said it raises the boiling point. The generator replied <b>“'+esc(demo.answer)+'”</b>.<p>'+esc(replay.question)+'</p>In a full-index replay, the evidence ranked first and the answer was <b>“'+esc(replay.answer)+'”</b>.' ),
+'Good retrieval can still lead to a weak answer. What did we improve in search itself?','Encoding and generation on laptop CPU · follow-up replay on laptop · both wording and context changed');
+add('07   /   Findings     ·     Four ways to answer one query','Which change made the difference?',two(
+term(`      Exact          64 probes
+1 VM  ${ms(exact.p95_ms)}  ───►  ${ms(c.direct[64].p95_ms)}
+        │               │
+        │ ${ms(speed(0)[3])}×         │ ${ms(speed(64)[3])}×
+        ▼               ▼
+8 VMs  ${ms(c.lpt8[0].p95_ms)}  ───►  <b>${ms(v.p95_ms)}</b>
+
+ p95 retrieval time · ms`),
+`<b>Move right</b>　IVF skips lists and risks missing neighbors.<p><b>Move down</b>　Workers share the same scan. Every distributed result matched direct search at that probe count.</p>${big(n(v.overlap*640)+' / 640')}${dim('Exact neighbors recovered at 64 probes. At 256 probes all 640 were recovered on this sample.')}`),
+'At 50 ms p95, extra workers let us move from 16 to 64 probes.','First sweep · 3,456 query and setting comparisons against direct search');
+root.innerHTML=slides.map(({part,title,body,next,foot},i)=>`${i%2?'':'<div class="sheet">'}<article><div class="cap">${part}<span>${i+1} / ${slides.length}</span></div><h2>${title}</h2><div class="content">${body}</div><div class="next">${next}</div><div class="foot">${foot}<div class="progress">${slides.map((_,j)=>`<i class="${j<=i?'on':''}"></i>`).join('')}</div></div></article>${i%2?'</div>':''}`).join('');
+const el=id=>document.getElementById(id);
+function switcher(id,opts,init,render,suffix=''){
+ const box=el(id);
+ for(const z of opts){
+ const b=document.createElement('button');b.textContent=z+(z===1&&suffix===' lists'?' list':suffix);box.append(b);
+ b.onclick=()=>{for(const x of box.children)x.setAttribute('aria-pressed',x===b);render(z)};
+ if(z===init)b.click();
+ }
+ for(const b of box.children)if(!b.hasAttribute('aria-pressed'))b.setAttribute('aria-pressed','false');
 }
-
-// Architecture
-{
- const W=640,Hh=420,cx=W/2,cy=60,sc=demo.scans,mx=Math.max(...sc);
- let s='<rect x="'+(cx-110)+'" y="'+(cy-36)+'" width="220" height="72" rx="6" fill="var(--ink)"/><text x="'+cx+'" y="'+(cy-4)+'" text-anchor="middle" fill="var(--bg)" font-weight="700" font-size="18" style="fill:var(--bg)">Coordinator</text><text x="'+cx+'" y="'+(cy+18)+'" text-anchor="middle" style="fill:var(--bg)">routes to 1,024 centroids</text>';
- const gap=W/8;
- sc.forEach((v,i)=>{const x=gap*i+gap/2,y=260;
-  s+='<path class="wire" d="M'+cx+' '+(cy+36)+'C'+cx+' '+(cy+120)+' '+x+' '+(y-110)+' '+x+' '+(y-34)+'" fill="none" stroke="var(--hot)" stroke-width="2"/>';
-  s+='<rect x="'+(x-31)+'" y="'+(y-34)+'" width="62" height="54" rx="5" fill="var(--fill)" stroke="var(--ink)" stroke-width="2"/><text x="'+x+'" y="'+(y-10)+'" text-anchor="middle" font-weight="700">W'+(i+1)+'</text><text x="'+x+'" y="'+(y+10)+'" text-anchor="middle" font-size="12" fill="var(--soft)">128 lists</text>';
-  const bh=v/mx*90;s+='<rect x="'+(x-14)+'" y="'+(y+130-bh)+'" width="28" height="'+bh+'" fill="var(--hot)"/><text x="'+x+'" y="'+(y+150)+'" text-anchor="middle" font-size="12">'+fx(v/1000,0)+'k</text>';
- });
- s+='<text x="0" y="'+(Hh+4)+'" fill="var(--soft)">Rows scored per worker for the demo question, '+n(sc.reduce((p,q)=>p+q,0))+' in total</text>';
- $('arch').innerHTML=s;
+switcher('toy',[1,2,4,6],2,p=>el('fieldView').innerHTML=field(p),' lists');
+switcher('probeButtons',ps,64,p=>{
+ el('curve').innerHTML=plot('Measured speedups',[ideal,['Exact',fire,speed(0)],['IVF',sea,speed(p)]]);
+ el('curveText').innerHTML=`<b>${n(p)} probes</b>　·　p95 in milliseconds${bars(labels,paths.map(k=>c[k][p].p95_ms))}${dim(`Eight workers give ${ms(speed(p)[3])}× speedup. Four probes leave little work to offset communication. Two VMs take longer than direct at that setting.`)}`;
+});
+switcher('limits',[10,25,50,100,250],50,limit=>{
+ const best=paths.map(k=>ps.map(p=>c[k][p]).filter(r=>r.p95_ms<=limit).at(-1));
+ el('budgetGrid').innerHTML=table(['Path','Probes','p95 ms','Overlap@10','Recall@10'],best.map((r,i)=>r?[labels[i],n(r.nprobe),ms(r.p95_ms),pc(r.overlap),pc(r.recall)]:[labels[i],'—','—','—','—']),4);
+ el('limitNote').innerHTML=dim(`At ${limit} ms, direct search ${best[0]?'fits '+n(best[0].nprobe)+' probes':'misses the target'} and eight workers fit ${n(best[4].nprobe)} probes. The index stays fixed.`);
+},' ms');
+switcher('fractions',[0,5,10,25],10,z=>{
+ const s=z/100,vs=P.map(w=>1/(s+(1-s)/w));
+ el('amd').innerHTML=plot('Amdahl speedup model',[ideal,[z+'% serial',sea,vs]]);
+ el('bound').innerHTML=`At ${z}% serial work, eight workers give <b>${ms(vs[3])}×</b>. ${s?'The ceiling is '+ms(1/s)+'× as P grows.':'The model scales linearly.'}`;
+},'%');
+const sheets=[...root.querySelectorAll('article')];let index=0;
+function go(i){index=Math.max(0,Math.min(sheets.length-1,i));sheets.forEach((s,j)=>s.classList.toggle('active',index===j))}
+if(deck){
+ document.body.insertAdjacentHTML('beforeend','<div id="controls"><button aria-label="Previous slide">←</button><button aria-label="Next slide">→</button></div>');
+ [...el('controls').children].forEach((b,j)=>b.onclick=()=>go(index+2*j-1));
+ document.addEventListener('keydown',e=>{
+ const step={ArrowRight:1,ArrowLeft:-1,PageDown:1,PageUp:-1,Home:-100,End:100}[e.key];
+ if(step){e.preventDefault();go(index+step)}
+ });go(0);
 }
-
-// Scaling
-{
- const K=['direct','lpt1','lpt2','lpt4','lpt8'],names=['Direct','1 worker','2 workers','4 workers','8 workers'];
- seg('scaleBtns',[[0,'Exhaustive'],[256,'256'],[64,'64'],[16,'16'],[4,'4 probes']],0,v=>{
-  const ys=K.map(k=>c[k][v].p95_ms);
-  bars('scaleBars',names.map((l,i)=>[l,ys[i]]),lat,i=>i===4);
-  $('scaleText').innerHTML=(v==0?'Scanning all '+n(rows)+' passages':'Scanning '+v+' lists (about '+n(Math.round(c.lpt8[v].scanned))+' rows)')+', eight workers reach <b class="hot">'+lat(ys[4])+'</b> p95, <b>'+fx(ys[0]/ys[4],1)+'×</b> faster than direct search on one VM.';
- });
-}
-
-// Trade-off
-{
- const series=[['direct','Direct, 1 VM','var(--soft)',2],['lpt2','2 workers','var(--soft)',2],['lpt4','4 workers','var(--ink)',2],['lpt8','8 workers','var(--hot)',4]];
- const W=640,Hh=400,m={l:52,r:40,t:30,b:44},lx=v=>Math.log10(v),x0=lx(3),x1=lx(2500);
- const X=v=>m.l+(lx(v)-x0)/(x1-x0)*(W-m.l-m.r),Y=v=>Hh-m.b-(v-.75)/.25*(Hh-m.t-m.b);
- const base=()=>{let s='';
-  for(const v of [.8,.9,1])s+='<line x1="'+m.l+'" x2="'+(W-m.r)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)"/><text x="'+(m.l-8)+'" y="'+(Y(v)+5)+'" text-anchor="end" fill="var(--soft)">'+Math.round(v*100)+'%</text>';
-  for(const v of [10,100,1000])s+='<line x1="'+X(v)+'" x2="'+X(v)+'" y1="'+m.t+'" y2="'+(Hh-m.b)+'" stroke="var(--line)"/><text x="'+X(v)+'" y="'+(Hh-m.b+20)+'" text-anchor="middle" fill="var(--soft)">'+n(v)+' ms</text>';
-  s+='<text x="'+(W-m.r)+'" y="'+(Hh-4)+'" text-anchor="end" fill="var(--soft)">p95 latency, log scale →</text>';
-  series.forEach(([k,l,col,w])=>{const pts=[...P,0].map(p=>c[k][p]);
-   s+='<polyline points="'+pts.map(r=>X(r.p95_ms)+','+Y(r.overlap)).join(' ')+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"/>'+pts.map(r=>'<circle cx="'+X(r.p95_ms)+'" cy="'+Y(r.overlap)+'" r="'+(w+2)+'" fill="'+col+'"/>').join('');
-   const e=pts[4],up=k==='lpt8'||k==='lpt2';s+='<text x="'+X(e.p95_ms)+'" y="'+(Y(e.overlap)+(up?-12:k==='direct'?44:24))+'" text-anchor="middle" font-weight="700" fill="'+col+'">'+l+'</text>'});
-  return s};
- const names=['Direct','2 workers','4 workers','8 workers'];
- seg('budgetBtns',[[10,'10 ms'],[25,'25 ms'],[50,'50 ms'],[100,'100 ms']],25,v=>{
-  const b=Number(v);
-  $('trade').innerHTML=base()+'<line x1="'+X(b)+'" x2="'+X(b)+'" y1="'+m.t+'" y2="'+(Hh-m.b)+'" stroke="var(--hot)" stroke-width="2" stroke-dasharray="5 4"/><text x="'+(X(b)+6)+'" y="'+(m.t+14)+'" font-weight="700" fill="var(--hot)">'+b+' ms budget</text>';
-  const pick=series.map(([k])=>P.map(p=>c[k][p]).filter(r=>r.p95_ms<=b).at(-1));
-  $('budgetTable').innerHTML='<tr><th>Path</th><th>Probes</th><th>Overlap@10</th><th>Recall@10</th></tr>'+pick.map((r,i)=>'<tr><td>'+(i===3?'<b>'+names[i]+'</b>':names[i])+'</td><td>'+(r?r.nprobe:'—')+'</td><td>'+(r?pct(r.overlap):'—')+'</td><td>'+(r?pct(r.recall):'—')+'</td></tr>').join('');
-  const lo=pick[0],hi=pick[3];
-  $('budgetText').innerHTML=hi&&lo?'Within '+b+' ms, eight workers find <b class="hot">'+pct(hi.overlap)+'</b> of the exact neighbours, compared with '+pct(lo.overlap)+' for one machine.':hi?'Only some paths fit within '+b+' ms.':'No path fits within '+b+' ms.';
- });
-}
-
-// Ablation
-{
- const K=['lpt8','roundrobin8','contiguous8'],names=['Balanced','Round-robin','Contiguous'],mean=rows/8;
- $('shards').innerHTML=K.map((k,i)=>{const L=f.layouts[k].loads,spread=Math.max(...L)-Math.min(...L);
-  return '<div style="margin:16px 0 6px;display:flex;justify-content:space-between;font-size:16px"><b>'+names[i]+'</b><span class="note">max − min '+n(spread)+' passages</span></div><div style="display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;height:64px;align-items:center;border-top:1px dashed var(--line);border-bottom:1px dashed var(--line);position:relative">'+
-  L.map(z=>{const dv=z/mean-1,h=Math.min(18,Math.abs(dv)/.06*18);return '<div style="height:64px;position:relative"><i style="position:absolute;left:12%;right:12%;'+(dv>=0?'bottom:32px':'top:32px')+';height:'+Math.max(2,h)+'px;background:'+(dv>.005?'var(--hot)':'var(--ink)')+'"></i><span style="position:absolute;inset-inline:0;'+(dv>=0?'top:0':'bottom:0')+';text-align:center;font-size:12px">'+(dv>=0?'+':'')+fx(dv*100,1)+'%</span></div>'}).join('')+'</div>'}).join('');
- seg('ablBtns',[[0,'Exhaustive'],[256,'256'],[64,'64'],[16,'16'],[4,'4']],64,v=>{
-  const busy=K.map(k=>c[k][v].mean_busiest);
-  bars('ablBusy',names.map((l,i)=>[l,busy[i]]),x=>n(Math.round(x)),i=>i===0);
-  bars('ablLat',names.map((l,i)=>[l,c[K[i]][v].p95_ms]),lat,i=>i===0);
-  const dv=1-busy[0]/busy[1];
-  $('ablText').innerHTML='Against round-robin, balancing changes the busiest worker’s mean load by <b>'+(dv>=0?'−':'+')+pct(Math.abs(dv))+'</b> at this setting. Storage skew of about 5% shrinks to a few percent per query, or reverses, because a query visits only some lists.';
- });
-}
-
-// Drift
-{
- const K=['lpt8','roundrobin8','contiguous8'],names=['Balanced','Round-robin','Contiguous'];
- const dumb=(id,p,max)=>{const W=560,m={l:170,r:110},X=v=>m.l+v/max*(W-m.l-m.r);let s='';
-  K.forEach((k,i)=>{const A=c[k][p].p95_ms,B=c[k+'b'][p].p95_ms,y=30+i*55;
-   s+='<text x="0" y="'+(y+5)+'" font-weight="600">'+names[i]+'</text><line x1="'+X(A)+'" x2="'+X(B)+'" y1="'+y+'" y2="'+y+'" stroke="var(--soft)" stroke-width="3"/><circle cx="'+X(A)+'" cy="'+y+'" r="8" fill="var(--ink)"/><circle cx="'+X(B)+'" cy="'+y+'" r="8" fill="var(--hot)"/>'+
-   '<text x="'+(X(B)+14)+'" y="'+(y+5)+'">'+fx(B,1)+' <tspan font-weight="700" fill="var(--hotink)">+'+fx((B/A-1)*100,0)+'%</tspan></text><text x="'+(X(A)-14)+'" y="'+(y+5)+'" text-anchor="end" font-size="13" fill="var(--soft)">'+fx(A,1)+'</text>'});
-  $(id).innerHTML=s};
- dumb('drift0',0,500);dumb('drift64',64,50);
- const ds=K.map(k=>c[k+'b'][0].p95_ms/c[k][0].p95_ms-1);
- $('driftText').innerHTML='Run B was <b class="hot">'+fx(Math.min(...ds)*100,0)+'–'+fx(Math.max(...ds)*100,0)+'%</b> slower on the exhaustive scan for every policy. Even the balanced layout slowed, so the cause is the run, not the placement.';
- $('winCount').textContent=['','b'].filter(s=>c['lpt8'+s][64].p95_ms<c['roundrobin8'+s][64].p95_ms).length+' of 2';
-}
-
-// Demo
-$('dq').textContent=demo.question;$('da').textContent='“'+demo.answer+'”';
-$('dscan').textContent=n(demo.scans.reduce((p,q)=>p+q,0))+' passages scored across '+demo.scans.filter(x=>x>0).length+' workers.';
-$('rq').textContent=replay.question;$('ra').textContent='“'+replay.answer+'”';
-$('dp').innerHTML='<p class="note" style="margin:0 0 4px">Top three retrieved passages, cosine similarity</p>'+demo.passages.map((p,i)=>'<div class="psg"><span class="big">'+fx(p.score,3)+'</span><span>'+(i===1?'<b>Contains the answer.</b> ':'')+esc(p.text.length>170?p.text.slice(0,167)+'…':p.text)+'<br><span class="note">Passage '+n(p.id)+'</span></span></div>').join('')+'<p class="note">Passage 1 only states the aim of an experiment. Passage 2 says salt <b>raises</b> the boiling point. The 77M-parameter generator copied a phrase instead of the effect.</p>';
-
-// Checks
-{
- const minCos=Math.min(...cache.checks.map(x=>x.min_cos));
- const runs=['lpt1','lpt2','lpt4','lpt8','roundrobin8','contiguous8','lpt8b','roundrobin8b','contiguous8b'];
- const same=runs.every(k=>[0,...P,1024].every(p=>c[k][p].ordered_id_sha256===c.direct[p].ordered_id_sha256));
- $('checks').innerHTML=[
-  ['8 / 8','Spark fits, local and distributed, first and repeat, produced <b>byte-identical float32 centroids</b>.'],
-  ['4 / 4','Assignment runs on 1, 2, 4 and 8 hosts produced the <b>same label hash</b> for all '+n(rows)+' passages.'],
-  [n(runs.length*64*6),'query and probe combinations across 9 TCP runs '+(same?'matched direct search <b>ID for ID, in order</b>':'were compared with direct search')+'. Probing all 1,024 lists reproduced the exhaustive scan.'],
-  [minCos.toFixed(6),'lowest cosine between local and API MiniLM vectors on 2,560 overlapping passages. The cloud copy matched the original SHA-256.'],
-  ['0','invalid IDs and blank texts in the Spark audit of '+n(a.rows)+' rows. '+a.repeated_texts+' repeated texts were kept as distractors.']
- ].map(([v,t])=>'<li><span class="big">'+v+'</span><span>'+t+'</span></li>').join('');
-}
-
-// Findings
-{
- const asS=assign.local.assign_s/assign[8].assign_s,fitS=fit.local.fit_s/fit[8].fit_s,v=c.lpt8[64];
- $('findings').innerHTML=[
-  [pct(v.scanned/rows),'IVF at 64 probes scans this share of the corpus and still finds '+pct(v.overlap)+' of the exact top 10. Skipping work beats adding hardware.'],
-  [fx(c.direct[0].p95_ms/c.lpt8[0].p95_ms,1)+'×','faster exhaustive search with eight workers. Splitting scales best when each query has a lot of work.'],
-  [fx(asS,1)+'×','Spark speedup for assigning 8.84M rows, compared with '+fx(fitS,1)+'× for training on a 131K sample. Parallelism needs enough data per worker.'],
-  ['≈','Balancing lists removes storage skew but barely changes per-query load. Run-to-run cloud noise was larger than the placement effect.']
- ].map(([x,t])=>'<li><span class="big" style="color:#ff6a40">'+x+'</span><span>'+t+'</span></li>').join('');
-}
-
-// Deck navigation
-{
- const S=[...document.querySelectorAll('section')],N=S.length;let i=0;
- S.forEach((s,k)=>{const p=s.querySelector('.pg');if(p)p.textContent=(k+1)+' / '+N});
- const fit2=()=>document.documentElement.style.setProperty('--s',Math.min(innerWidth/1280,innerHeight/720));
- const show=k=>{i=Math.max(0,Math.min(N-1,k));S.forEach((s,j)=>s.classList.toggle('on',j===i));$('count').textContent=(i+1)+' / '+N;$('bar').style.width=((i+1)/N*100)+'%';history.replaceState(null,'','#'+(i+1))};
- addEventListener('resize',fit2);fit2();
- addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('button')&&(e.key===' '||e.key==='Enter'))return;
-  if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();show(i+1)}else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();show(i-1)}else if(e.key==='Home')show(0);else if(e.key==='End')show(N-1)});
- $('prev').onclick=()=>show(i-1);$('next').onclick=()=>show(i+1);
- show((parseInt(location.hash.slice(1))||1)-1);
-}
-}
+function size(){root.style.zoom=Math.min(document.documentElement.clientWidth/1280,deck?innerHeight/720:1)}
+size();window.addEventListener('resize',size);
+})();
 </script>
-</body>
-</html>

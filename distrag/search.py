@@ -2,7 +2,9 @@
 
 Request header (big-endian) = version digest, k, list count. Zero lists means
 exhaustive. Payload = float32 query + int32 list IDs. Reply = counts then
-int64 IDs + float32 scores. Numeric arrays use little-endian encoding.
+uint32 IDs + float32 scores when requested and representable; otherwise int64 IDs.
+The high bit in request k and reply candidate count indicates compact IDs.
+Numeric arrays use little-endian encoding.
 """
 
 import argparse
@@ -18,6 +20,7 @@ from .index import Router, Shard, topk
 REQUEST = struct.Struct("!32sII")
 REPLY = struct.Struct("!IQ")
 MAX_K = 10000
+COMPACT_FLAG = 1 << 31
 
 
 def receive(sock, n):
@@ -40,7 +43,8 @@ class Handler(socketserver.BaseRequestHandler):
         dim = r.centers.shape[1]
         try:
             while True:
-                digest, k, n = REQUEST.unpack(receive(sock, REQUEST.size))
+                digest, requested, n = REQUEST.unpack(receive(sock, REQUEST.size))
+                k = requested & ~COMPACT_FLAG
                 if (
                     digest != bytes.fromhex(r.version)
                     or k < 1
@@ -58,9 +62,12 @@ class Handler(socketserver.BaseRequestHandler):
                 if not np.isfinite(q).all() or lists and len(set(lists)) != n:
                     return
                 ids, scores, count = shard.search(q, lists, k)
+                compact = bool(requested & COMPACT_FLAG) and (
+                    not len(ids) or (ids.min() >= 0 and ids.max() <= np.iinfo(np.uint32).max)
+                )
                 sock.sendall(
-                    REPLY.pack(len(ids), count)
-                    + ids.astype("<i8", copy=False).tobytes()
+                    REPLY.pack(len(ids) | (COMPACT_FLAG if compact else 0), count)
+                    + ids.astype("<u4" if compact else "<i8", copy=False).tobytes()
                     + scores.astype("<f4", copy=False).tobytes()
                 )
         except (EOFError, ConnectionError, ValueError):
@@ -83,18 +90,21 @@ class Remote:
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
     def search(self, q, lists, k):
-        packet = REQUEST.pack(bytes.fromhex(self.router.version), k, len(lists or []))
+        packet = REQUEST.pack(bytes.fromhex(self.router.version), k | COMPACT_FLAG, len(lists or []))
         packet += q.astype("<f4", copy=False).tobytes()
         if lists:
             packet += np.asarray(lists, dtype="<i4").tobytes()
         self.sock.sendall(packet)
-        n, count = REPLY.unpack(receive(self.sock, REPLY.size))
+        encoded, count = REPLY.unpack(receive(self.sock, REPLY.size))
+        compact = bool(encoded & COMPACT_FLAG)
+        n = encoded & ~COMPACT_FLAG
+        id_bytes = 4 if compact else 8
         if n != min(k, count):
             raise ValueError("Worker returned the wrong number of candidates")
-        data = receive(self.sock, n * 12)
+        data = receive(self.sock, n * (id_bytes + 4))
         return (
-            np.frombuffer(data, "<i8", n),
-            np.frombuffer(data, "<f4", n, 8 * n),
+            np.frombuffer(data, "<u4" if compact else "<i8", n).astype(np.int64, copy=False),
+            np.frombuffer(data, "<f4", n, id_bytes * n),
             count,
         )
 

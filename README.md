@@ -102,7 +102,7 @@ DATA=data bash scripts/demo.sh
 DATA=data bash scripts/smoke.sh
 ```
 
-The report and SLIDES.html embed the measurements and work offline. Use the arrow keys to advance the presentation. Print from a browser at A4, with backgrounds on and headers off, to regenerate the PDF. The fetch scripts pin public model and dataset revisions. Source data and model weights are outside the submission archive. Follow the [MS MARCO dataset terms](https://huggingface.co/datasets/BeIR/msmarco) when redistributing data.
+The report opens with the illustrated walkthrough and ends with the detailed measurements. PRESENTATION.html and SLIDES.html are identical offline decks. Use the arrow keys to advance and the buttons to explore probe counts, latency targets and scaling. Run `node scripts/print.cjs` for the A4 report and widescreen slides. The fetch scripts pin public model and dataset revisions. Source data and model weights are outside the submission archive. Follow the [MS MARCO dataset terms](https://huggingface.co/datasets/BeIR/msmarco) when redistributing data.
 
 Sample files contain **incremental** cuts. The first 10,000 rows keep every labeled positive. The next file adds 90,000 distractors. Read all files through a cut to get its advertised size. Seed 411 fixes the distractors and query split. CPU is the default. The measured 100k cloud input was encoded on an RTX 3050 Ti with FP16 inference and float32 output. Explicit `--device cuda` selects CUDA on a compatible installation. CPU results can differ slightly. Use fresh directories when changing model, inference precision, corpus or seed.
 
@@ -165,7 +165,7 @@ target/release/distrag query artifacts/paired-demo data/paired/queries.npy 0 64 
 
 The last command takes a zero-based query row and a probe count. Zero means exhaustive search. Omit endpoints for direct in-process search. For more owners, run `target/release/distrag pack SOURCE NEW_DIRECTORY P` first. Each worker needs the route manifest and its own numbered folder. The coordinator with remote endpoints needs only the manifest. The server binds the supplied address and uses plain TCP without authentication. Use loopback or a private, firewall-isolated subnet.
 
-A persistent connection carries a 32-byte build digest, k and list count, then the float32 query and int32 list IDs. Workers return the number scanned plus at most ten int64 IDs and float32 scores. Control fields use network byte order. Arrays use little-endian encoding. Missing or inconsistent replies fail the query. Rust retains a bounded local top ten, breaking equal scores by smaller original ID. No corpus vectors move during a query.
+A persistent connection carries a 32-byte build digest, k and list count, then the float32 query and int32 list IDs. Workers return the number scanned plus at most ten compact uint32 IDs and float32 scores when all IDs fit; legacy int64 replies remain supported for larger IDs. The high bit of the request k and reply candidate count negotiates the compact format. Control fields use network byte order. Arrays use little-endian encoding. Missing or inconsistent replies fail the query. Rust retains a bounded local top ten, breaking equal scores by smaller original ID. No corpus vectors move during a query.
 
 ## Reproduce the cloud reference
 
