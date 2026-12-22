@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{cmp::Ordering, collections::BTreeMap, fs, path::Path};
 
-mod balance;
+pub(super) mod balance;
 pub(super) mod cosine_selection;
 pub(super) mod estimates;
 pub(super) mod fault_rewrite;

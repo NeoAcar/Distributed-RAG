@@ -17,7 +17,7 @@ struct Rotation {
     s: f32,
 }
 
-pub(super) struct Transform {
+pub(in crate::dim_study) struct Transform {
     pub name: &'static str,
     axes: Vec<usize>,
     signs: Option<[f32; D]>,
@@ -33,7 +33,7 @@ impl Transform {
             rotations: vec![],
         }
     }
-    pub fn apply(&self, row: &[f32]) -> [f32; D] {
+    pub(in crate::dim_study) fn apply(&self, row: &[f32]) -> [f32; D] {
         let mut out: [f32; D] = std::array::from_fn(|i| row[self.axes[i]]);
         if let Some(signs) = &self.signs {
             for (v, s) in out.iter_mut().zip(signs) {
@@ -174,6 +174,18 @@ fn optimize(moment: &[f64], axes: Vec<usize>, p: usize) -> Transform {
         }
     }
     t
+}
+
+pub(in crate::dim_study) fn rotation_transform(data: &Path, p: usize) -> Result<Transform> {
+    ensure!(p >= 1 && D.is_multiple_of(p), "Workers {p} must divide {D}");
+    if p == 1 {
+        return Ok(Transform::permutation("identity", (0..D).collect()));
+    }
+    let docs = sample(data)?;
+    let m = moments(&docs);
+    let cost = m.iter().map(|v| v * v).collect::<Vec<_>>();
+    let axes = partition(&cost, p);
+    Ok(optimize(&m, axes, p))
 }
 
 pub(super) fn layouts(data: &Path, input: &Input, p: usize) -> Result<Vec<Transform>> {

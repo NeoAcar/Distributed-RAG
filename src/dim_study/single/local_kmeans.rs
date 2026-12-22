@@ -6,7 +6,9 @@ mod errors;
 mod euclidean;
 pub(crate) mod geometry;
 mod predict;
-pub(super) use predict::euclidean::{anchored_estimates, common_estimates, worker_scales};
+pub(in crate::dim_study) use predict::euclidean::{
+    anchored_estimates, common_estimates, worker_scales,
+};
 mod spherical;
 const W: usize = D / P;
 type Part = [f32; W];

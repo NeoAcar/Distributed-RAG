@@ -1,5 +1,6 @@
 //! Local coded dimension splitting study. No writes to the course index.
 mod bench;
+mod cloud_eval;
 mod global_spherical;
 mod input;
 mod interval;
@@ -379,6 +380,9 @@ pub fn run(args: &[String]) -> Result<()> {
             let path = Path::new("artifacts/cloud-mirror");
             let index = input::Input::open(data, path, &q, 8, 128, q.labels.len())?;
             single::probes::run(data, &index, path)?;
+        }
+        Some("cloud-pack" | "cloud-worker" | "cloud-bench") => {
+            cloud_eval::run(&args[0], &args[1..])?;
         }
         Some("single" | "balance" | "pairs" | "missing" | "oracle") => {
             let q = queries(data)?;
