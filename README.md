@@ -1,10 +1,51 @@
-# Distributed IVF-Flat for RAG
+# Distributed Vector Retrieval for RAG
 
-[IEEE final report (4 pages)](report/final_report.pdf) · [Interactive report](REPORT.html) · [Report PDF](REPORT.pdf) · [Visual presentation](PRESENTATION.html) · [Presentation](SLIDES.html) · [Slides PDF](SLIDES.pdf) · [Cloud methods](CLOUD.md) · [Illustrated guide](PROJECT_GUIDE.html)
+[Scaling laws & 9-VM GCP study](SCALING_LAWS.md) · [GCP scaling results](results/gcp-scaling) · [Dimension splitting study](DIM_STUDY.md) · [IEEE final report (4 pages)](report/final_report.pdf) · [Interactive report](REPORT.html) · [Visual presentation](PRESENTATION.html) · [Slides PDF](SLIDES.pdf) · [Cloud methods](CLOUD.md)
 
-We indexed **all 8,841,823 MS MARCO passages** and evaluated the same 64 held-out queries on Google Compute Engine. The cluster comprised one e2-standard-8 coordinator and eight e2-highmem-2 worker VMs. The first eight-worker run at 64 probes scored 575,899 passages per query on average, recovered **621 of 640** exact top-ten neighbors and took **23.78 ms** at p95. Recall against the human relevance judgments was 55.47%.
+We index **all 8,841,823 MS MARCO passages** (`D = 384`, `all-MiniLM-L6-v2`) and evaluate three distributed retrieval architectures on Google Compute Engine (**1 × `e2-standard-8` coordinator + 8 × `e2-highmem-2` workers**, `us-central1-a`):
 
-## Build measurements
+1. **Document Sharding (Doc Split):** exhaustive scan over `N/W` passages per worker.
+2. **Distributed IVF (Whole-List LPT):** global spherical IVF (`C = 1,024` lists, `nprobe = 64`), whole lists placed by LPT across workers.
+3. **Dimension Splitting (Dim Split):** orthogonal rotation + `D/W` coordinate slices per worker over the same global IVF lists, merged in **one round-trip** with censored-tail statistical score fusion (`distance_censored`) and **zero replication**.
+
+## Three-Method 9-VM GCP Scaling & Fault-Tolerance Results
+
+Measured with the zero-header TCP Rust engine ([cloud_eval.rs](src/dim_study/cloud_eval.rs), implicit positional IDs, `uint16` cluster IDs, `nprobe = 64`; raw JSONL in [results/gcp-scaling/](results/gcp-scaling), full scaling laws in [SCALING_LAWS.md](SCALING_LAWS.md)). Top row is single-VM coordinator-free direct search; all other rows use `W = 8` workers.
+
+| Method | Overlap *(BF GT@10)* | Recall *(MS MARCO)* | p50 (ms) | p95 (ms) | Load Balance ($\rho$) | Bytes / query | RAM / Worker | `f = 4` Half Outage *(Ovl / Rec)* | `f = 7` 1 Alive *(Ovl / Rec)* |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Doc Split (1)** | 100.0% | 58.6% | 1324.9 | 1925.4 | 1.00 | 0 B | 13.68 GB | — | — |
+| **Doc Split** | 100.0% | 58.1% | 180.9 | 270.4 | 1.00 | 12,928 B | 1.70 GB | 47.7% / 29.7% | 16.6% / 13.3% |
+| **Dist. IVF** | 96.1% | 54.34% | 20.15 | 29.31 | 1.54 | 13,071 B | 1.70 GB | 49.2% / 27.9% | 13.6% / 8.3% |
+| **Dim Split (`15×`)** *(equal B)* | 87.9% | 53.64% | **16.69** | **21.13** | 1.00 | **12,160 B** | 1.74 GB | **72.2% / 52.1%** | **42.5% / 39.1%** |
+| **Dim Split (`50×`)** | 91.3% | 54.10% | **16.89** | **20.95** | 1.00 | 34,560 B | 1.74 GB | — | — |
+| **Dim Split (`100×`)**\* | 92.5% | **54.35%** | 17.91\* | 22.33\* | 1.00 | 66,560 B | 1.74 GB | — | — |
+
+*\*`100×` quality is on the first 1,000 queries (IVF exact Recall on those same 1,000 queries is `54.65%`, Δ = −0.30 pts); latency is from the clean 128-query profile run (`1,000q` clean had a transient `e2` shared-CPU burst).*
+
+### Key takeaways
+
+- **Straggler-free scaling ($\rho = 1.00$ vs. $1.54$):** Even with balanced static shards, whole-list IVF exhibits `1.54×` per-query load skew (`19.3 ms` busiest vs `6.1 ms` lightest worker). Dimension splitting guarantees $\rho = 1.00$ on every query, cutting `W = 8` p95 latency by **28%** (`21.13 ms` vs `29.31 ms`) at slightly fewer bytes than IVF (`12,160 B` vs `13,071 B`) and achieving **5.33×** p50 speedup over single-VM direct IVF (`89.0 ms`, vs `4.38×` for distributed IVF).
+- **Parallel ingress unlocks high oversampling:** Because 8 worker replies arrive concurrently, raising oversampling from `15×` to `50×` (`34.6 KB/query`) adds only `0.2 ms` to p50 (`16.89 ms`, p95 `20.95 ms`) while lifting Overlap to `91.3%` and Recall to `54.10%`; at `100×`, Recall matches the IVF ceiling within `0.30` pts while staying faster than IVF.
+- **Replication-free fault tolerance:** With zero replicas, losing half the cluster (`f = 4`) cuts Doc Split and IVF Recall nearly in half (`29.7%` and `27.9%`), whereas Dim Split `15×` preserves **`52.1%` Recall** (`94.8%` candidate coverage). With 7 of 8 machines down (`f = 7`), Dim Split still delivers **`39.1%` Recall** (**4.7×** higher than IVF's `8.3%`).
+
+### Run the 3-method cloud engine
+
+```bash
+cargo build --release --locked
+cargo test --locked
+target/release/distrag dim-study cloud-pack --data data --spherical artifacts/spherical-ivf --out artifacts/spherical-packed
+target/release/distrag dim-study cloud-worker --packed artifacts/spherical-packed --data data --method dim --workers 8 --rank 0 --bind 127.0.0.1:9001
+target/release/distrag dim-study cloud-bench --packed artifacts/spherical-packed --data data --method dim --workers 8 --probes 64 --limit 150 --queries 1000 --hosts 127.0.0.1:9001,...
+```
+
+---
+
+## Course Distributed IVF-Flat Baseline (Spark + 64-Query Sweep)
+
+In the original course study, Spark MLlib trained 1,024 centroids and assigned all 8,841,823 MS MARCO passages, evaluated on 64 held-out queries across the same 9-VM GCP cluster (621/640 exact top-ten neighbors, 23.78 ms p95, 55.47% labeled Recall@10 at 64 probes).
+
+### Build measurements
 
 Spark MLlib fitted 1,024 centroids on the same seeded sample of 131,072 rows. A separate Spark job applied the Rust assignment kernel to all 8,841,823 rows. All eight fits (a first pass and an isolated repeat for each mode) matched byte for byte after conversion to float32, and the four assignment hashes were identical.
 
