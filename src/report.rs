@@ -52,6 +52,15 @@ const MODES: [&str; 10] = [
 ];
 const PROBES: [&str; 6] = ["0", "4", "16", "64", "256", "1024"];
 
+// LPT1-LPT9 are reserved device names on Windows, so the balanced sweeps are
+// stored as lpt-1.csv ... lpt-8b.csv while the data keys stay lpt1 ... lpt8b.
+fn sweep_file(mode: &str) -> String {
+    match mode.strip_prefix("lpt") {
+        Some(rest) => format!("full-cloud/lpt-{rest}"),
+        None => format!("full-cloud/{mode}"),
+    }
+}
+
 fn verify_curves(curves: &Value) -> Result<()> {
     let reference = &curves["direct"];
     for mode in MODES {
@@ -189,7 +198,7 @@ pub fn render() -> Result<()> {
         data["assign"][name] = assign;
     }
     for mode in MODES {
-        data["paths"][mode] = curve(&format!("full-cloud/{mode}"))?;
+        data["paths"][mode] = curve(&sweep_file(mode))?;
     }
     verify_curves(&data["paths"])?;
     let payload = data.to_string().replace('<', "\\u003c");
@@ -227,7 +236,7 @@ mod tests {
     fn detects_partial_sweep_and_scan_disagreement() -> Result<()> {
         let mut curves = json!({});
         for mode in MODES {
-            curves[mode] = curve(&format!("full-cloud/{mode}"))?;
+            curves[mode] = curve(&sweep_file(mode))?;
         }
         verify_curves(&curves)?;
         let mut partial = curves.clone();

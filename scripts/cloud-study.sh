@@ -23,7 +23,8 @@ stop_all() {
 trap stop_all EXIT
 run_path() {
  local label=$1 layout=$2 count=$3
- local target="$out/$label.csv" host=0 w addr args='' pid
+ # LPT1-LPT9 are reserved file names on Windows, so lpt8 is stored as lpt-8.csv.
+ local target="$out/${label/#lpt/lpt-}.csv" host=0 w addr args='' pid
  local jobs=()
  [[ -s "$target" ]] && return 0
  date
@@ -45,8 +46,8 @@ run_path() {
  "$connect" "$host" "$prefix; $bin cloud-bench $root/$layout data $args" >"$target.part"
  [[ $(wc -l <"$target.part") == 7 ]]
  awk -F, 'NR>1 && ($2!=8841823 || $6!=64 || $18=="") {exit 1}' "$target.part"
- if [[ -e "$out/lpt8.csv" ]]; then
-   diff -u <(cut -d, -f2,4-7,11,13-15,18 "$out/lpt8.csv") <(cut -d, -f2,4-7,11,13-15,18 "$target.part")
+ if [[ -e "$out/lpt-8.csv" ]]; then
+   diff -u <(cut -d, -f2,4-7,11,13-15,18 "$out/lpt-8.csv") <(cut -d, -f2,4-7,11,13-15,18 "$target.part")
  fi
  mv "$target.part" "$target"
  if [[ $label == lpt8* && -n ${TUNNEL:-} && ! -s "$out/demo.json" ]]; then
