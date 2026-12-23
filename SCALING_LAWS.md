@@ -94,24 +94,27 @@ $$\mathbb{E}[\mathrm{Coverage@}k \mid f] = 1 - \sum_{m=0}^{W} h_m \frac{\binom{f
 
 ---
 
-## 6. 9-VM Google Compute Engine Validation (`results/gcp-scaling/`)
+## 6. 9-VM Google Compute Engine Validation (`results/gcp-scaling/` & `results/gcp-round2/`)
 
-Cluster: `1 × e2-standard-8` coordinator + `8 × e2-highmem-2` workers (`us-central1-a`), `N = 8,841,823`, `D = 384`, `C = 1,024`, `nprobe = 64`. Exact loopback/cloud parity was verified (`IVF W=8` 3,490q matched `ordered_id_sha256 = e4a56c3c...` byte-for-byte).
+Cluster: `1 × e2-standard-8` coordinator + `8 × e2-highmem-2` workers (`us-central1-a`), `N = 8,841,823`, `D = 384`, `C = 1,024`, `nprobe = 64`. Exact parity was verified across all batch sizes and transports (`IVF W=8` `ordered_id_sha256 = e4a56c3c...`, `Dim 15× = 63c5e582...`, `Dim 100× = 6f9092b0...` identical across `B = 1, 8, 32, 64`).
 
-### 6.1 Headline Comparison (`W = 8`, except top row `W = 1`)
+### 6.1 Apples-to-Apples Full 3,490-Query IR Effectiveness (`W = 8`, `@10` & `@1`)
 
-| Method | Overlap *(BF GT@10)* | Recall *(MS MARCO)* | p50 (ms) | p95 (ms) | Load Balance ($\rho$) | Bytes / query | RAM / Worker | `f = 4` Half Outage *(Ovl / Rec)* | `f = 7` 1 Alive *(Ovl / Rec)* |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Doc Split (1)** *(Direct)* | 100.0% | 58.6% | 1324.9 | 1925.4 | 1.00 | 0 B | 13.68 GB | — | — |
-| **Doc Split** | 100.0% | 58.1% | 180.9 | 270.4 | 1.00 | 12,928 B | 1.70 GB | 47.7% / 29.7% | 16.6% / 13.3% |
-| **Dist. IVF** | 96.1% | 54.34% | 20.15 | 29.31 | 1.54 | 13,071 B | 1.70 GB | 49.2% / 27.9% | 13.6% / 8.3% |
-| **Dim Split (`15×`)** *(equal B)* | 87.9% | 53.64% | **16.69** | **21.13** | 1.00 | **12,160 B** | 1.74 GB | **72.2% / 52.1%** | **42.5% / 39.1%** |
-| **Dim Split (`50×`)** | 91.3% | 54.10% | **16.89** | **20.95** | 1.00 | 34,560 B | 1.74 GB | — | — |
-| **Dim Split (`100×`)**\* | 92.5% | **54.35%** | 17.91\* | 22.33\* | 1.00 | 66,560 B | 1.74 GB | — | — |
+| Method (`W = 8`, 3,490 queries) | Ovl@10 | Ovl@1 | **R@10** | **MRR@10** | **nDCG@10** | **MAP@10** | **R@1** | **MRR@1** | Bytes / q | RAM / W |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Doc Split** *(Exact BF ceiling)* | 100.0% | 100.0% | 56.51% | 30.23% | 36.26% | 29.75% | 18.41% | 18.91% | 12,928 B | 1.70 GB |
+| **Dist. IVF** | 96.13% | 97.59% | 54.34% | 29.31% | 35.05% | 28.83% | 17.97% | 18.48% | 13,071 B | 1.70 GB |
+| **Dim Split (`1×`)** | 70.90% | 84.56% | 51.04% | 28.58% | 33.73% | 28.12% | 18.10% | 18.60% | 3,200 B | 1.74 GB |
+| **Dim Split (`5×`)** | 83.25% | 92.26% | 53.22% | 28.95% | 34.51% | 28.48% | 17.87% | 18.37% | 5,760 B | 1.74 GB |
+| **Dim Split (`10×`)** | 86.46% | 93.58% | 53.42% | 29.02% | 34.62% | 28.56% | 17.86% | 18.34% | 8,960 B | 1.74 GB |
+| **Dim Split (`15×`)** *(equal B)* | 87.86% | 94.47% | 53.64% | 29.07% | 34.70% | 28.60% | 17.88% | 18.37% | 12,160 B | 1.74 GB |
+| **Dim Split (`16.4×`)** *(exact IVF B)* | 88.10% | 94.61% | 53.68% | 29.09% | 34.74% | 28.63% | 17.87% | 18.34% | 13,056 B | 1.74 GB |
+| **Dim Split (`20×`)** | 88.70% | 94.93% | 53.89% | 29.20% | 34.86% | 28.74% | 18.00% | 18.48% | 15,360 B | 1.74 GB |
+| **Dim Split (`30×`)** | 90.00% | 95.50% | 53.83% | 29.21% | 34.86% | 28.74% | 17.93% | 18.42% | 21,760 B | 1.74 GB |
+| **Dim Split (`50×`)** | 91.24% | 95.96% | 54.00% | 29.20% | 34.89% | 28.73% | 17.90% | 18.40% | 34,560 B | 1.74 GB |
+| **Dim Split (`100×`)** | 92.61% | 96.33% | **54.04%** | **29.24%** | **34.93%** | **28.77%** | **17.94%** | **18.45%** | 66,560 B | 1.74 GB |
 
-*\*Note on `100×`: `Overlap` (`92.5%`) and `Recall` (`54.35%`) are on the first 1,000 queries (where IVF exact Recall is `54.65%`, Δ = −0.30 pts; IVF `54.34%` is over all 3,490 queries). Latency `17.91 / 22.33 ms` is from the clean 128-query profile run; the 1,000-query clean run experienced a transient shared-vCPU burst on an `e2` worker (`21.10 / 52.27 ms` with `merge` p95 still only `2.67 ms`).*
-
-### 6.2 Strong Scaling (`W = 1 Direct, 1 TCP, 2, 4, 8`)
+### 6.2 Strong Scaling (`W = 1 Direct, 1 TCP, 2, 4, 8`, Round 1 `B = 1`)
 
 Speedup is computed against the **coordinator-free `W = 1 Direct`** single-machine baseline (`Doc: 1324.9 ms`, `IVF: 88.26 ms`, `Dim: 89.00 ms`).
 
@@ -123,40 +126,51 @@ Speedup is computed against the **coordinator-free `W = 1 Direct`** single-machi
 | **4 (TCP)** | `360.8` / `645.2` · `3.67×` | `35.53` / `53.25` · `2.48×` · `1.27` | `26.69` / `30.06` · `3.33×` · `1.00` |
 | **8 (TCP)** | `180.9` / `270.4` · **`7.32×`** | `20.15` / `29.31` · `4.38×` · `1.54` | **`16.69` / `21.13`** · **`5.33×`** · **`1.00`** |
 
-- **Latency breakdown at $W = 8$ (profile runs, means):**
-  - **Dist. IVF:** `route 0.20 ms` · `worker_scan max 19.28 ms (min 6.08 ms)` · `net_rtt 0.77 ms` · `merge 0.015 ms`.
-  - **Dim Split `15×`:** `route 0.18 ms` · `worker_scan max 18.00 ms (min 13.50 ms)` · `net_rtt 0.69 ms` · `merge 0.30 ms`.
-  - **Dim Split `16.4×` (exact IVF byte match, `13,056 B`):** `worker_scan max 14.92 ms (min 13.47 ms)` · `net_rtt 0.64 ms` · `merge 0.32 ms`.
 - **ABBA drift check (`512q`, Pass B):** `Dim Split 16.4×` achieved **`16.27 ms` p50 / `20.40 ms` p95** vs `Dist. IVF` **`18.80 ms` p50 / `26.47 ms` p95** ([drift.jsonl](results/gcp-scaling/drift.jsonl)).
 
-### 6.3 Oversampling Sweep (`W = 8`, Dim Split)
+### 6.3 Dynamic Partial-Quorum / Straggler-Drop (`--quorum 7/8` & `6/8`, Round 2 `B = 1`, 1,000q)
 
-| Oversampling ($o$) | $L$ | Bytes / query | Full Net Probe (p50) | Merge (mean) | Total p50 / p95 (ms) | Coverage | Overlap | Recall *(1,000q)* |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **1×** | 10 | 3,200 B | 0.50 ms | 0.03 ms | 16.07 / 20.48 | 88.5% | 70.3% | 49.70% |
-| **5×** | 50 | 5,760 B | 0.50 ms | 0.12 ms | 16.17 / 21.40 | 95.1% | 82.9% | 52.85% |
-| **10×** | 100 | 8,960 B | 0.53 ms | 0.20 ms | 28.08 / 33.95\* | 95.9% | 86.2% | 54.00% |
-| **15×** *(3,490q)* | 150 | 12,160 B | 0.47 ms | 0.31 ms | 16.69 / 21.13 | 95.9% | 87.9% | 53.64% |
-| **16.4×** *(3,490q)* | 164 | 13,056 B | 0.51 ms | 0.33 ms | 17.12 / 25.54 | 95.9% | 88.1% | 53.68% |
-| **20×** | 200 | 15,360 B | 0.47 ms | 0.36 ms | 16.92 / 29.65 | 96.2% | 88.5% | 53.95% |
-| **30×** | 300 | 21,760 B | 0.56 ms | 0.50 ms | 16.93 / 26.40 | 96.3% | 89.9% | 53.90% |
-| **50×** | 500 | 34,560 B | 0.59 ms | 0.79 ms | **16.89 / 20.95** | 96.4% | 91.3% | 54.10% |
-| **100×** | 1,000 | 66,560 B | 0.65 ms | 1.40 ms | **17.91 / 22.33**\* | **96.4%** | **92.5%** | **54.35%** |
+Coordinator merges immediately upon the fastest `Q` replies on each query, dropping the slowest `W - Q` live stragglers ([ivf_quorum.jsonl](results/gcp-round2/ivf_quorum.jsonl), [dim_quorum.jsonl](results/gcp-round2/dim_quorum.jsonl), [doc_quorum.jsonl](results/gcp-round2/doc_quorum.jsonl)):
 
-*\*`10×` clean and `100×` clean (`21.10 / 52.27 ms`) saw transient shared-host `e2` CPU bursts; `100×` table latency shows the clean 128q profile run immediately following it.*
+| Method | Quorum | p50 (ms) | p95 (ms) | **p99 (ms)** | Ovl@10 | **R@10** | **MRR@10** | **nDCG@10** |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Dist. IVF** | 8/8 *(all)* | 18.61 | 25.84 | 30.41 | 96.1% | 54.3% | 29.3% | 35.1% |
+| **Dist. IVF** | 7/8 *(drop 1)* | 16.00 | 20.16 | 22.84 | 80.1% | 46.8% | 26.0% | 30.8% |
+| **Dist. IVF** | 6/8 *(drop 2)* | 14.00 | 16.75 | 18.06 | 63.5% | 37.6% | 20.7% | 24.5% |
+| **Dim Split (`15×`)** | 8/8 *(all)* | 17.29 | 25.85 | 35.14 | 87.9% | 53.6% | 29.1% | 34.7% |
+| **Dim Split (`15×`)** | 7/8 *(drop 1)* | 16.67 | 21.43 | **25.25** `(-28%)` | 83.7% | **54.2%** | **30.0%** | **35.6%** |
+| **Dim Split (`15×`)** | 6/8 *(drop 2)* | **15.65** | **17.15** | **17.83** **`(-49%)`** | 80.0% | **53.4%** | **29.4%** | **34.9%** |
+| **Dim Split (`100×`)** | 8/8 *(all)* | 22.52 | 32.27 | 45.13 | 92.6% | 54.0% | 29.2% | 34.9% |
+| **Dim Split (`100×`)** | 7/8 *(drop 1)* | 19.05 | 22.06 | **23.61** **`(-48%)`** | 86.9% | **53.8%** | **30.0%** | **35.4%** |
+| **Dim Split (`100×`)** | 6/8 *(drop 2)* | 17.87 | 20.00 | **21.39** **`(-53%)`** | 83.0% | **53.4%** | **29.7%** | **35.2%** |
 
-### 6.4 Worker Failure Sweep (`W = 8`, Zero Replication)
+**Straggler–relevance anti-correlation vs. independence:** In whole-list IVF, the slowest worker is positively correlated with holding the most probed clusters (hence the most relevant documents), so dropping the 1 slowest worker (`7/8`) hurts **worse than random failure** (`80.1%` vs `85.2%` Ovl@10; `6/8` drops to `63.5%` vs `73.3%`). In Dim Split, every worker scans identical rows, so stragglers are pure transient cloud jitter uncorrelated with relevance—cutting p99 by **48–53%** with negligible loss in `R@10` / `MRR@10`.
 
-Identical dropped worker indices `0..f-1` across all three methods ([doc_fault.jsonl](results/gcp-scaling/doc_fault.jsonl), [ivf_fault.jsonl](results/gcp-scaling/ivf_fault.jsonl), [dim_fault.jsonl](results/gcp-scaling/dim_fault.jsonl); 1,000 queries for IVF & Dim `15×`, 64 queries for Doc).
+### 6.4 Full 3,490-Query Worker Failure Sweep (`W = 8`, Zero Replication)
 
-| Failed ($f$) | Alive | **Doc Split** *(Ovl / Rec)* | **Dist. IVF** *(Ovl / Rec)* | **Dim Split `15×`** *(Cov / Ovl / Rec)* | Dim `15×` p50 |
+Identical dropped worker indices `0..f-1` across all 3,490 queries ([doc_fault_full.jsonl](results/gcp-round2/doc_fault_full.jsonl), [ivf_fault_full.jsonl](results/gcp-round2/ivf_fault_full.jsonl), [dim_fault_full.jsonl](results/gcp-round2/dim_fault_full.jsonl)):
+
+| Failed ($f$) | Alive | **Doc Split** *(Ovl10 / R@10 / MRR@10)* | **Dist. IVF** *(Ovl10 / R@10 / MRR@10)* | **Dim `15×`** *(Ovl10 / R@10 / MRR@10)* | **Dim `100×`** *(Ovl10 / R@10 / MRR@10)* |
 |---:|---:|---:|---:|---:|---:|
-| **0** | 8/8 | 100.0% / 58.6% | 96.1% / 54.3% | 95.9% / 87.9% / 53.6% | 16.69 ms |
-| **1** | 7/8 | 91.4% / 53.9% | 85.6% / 48.7% | 96.1% / 83.5% / 53.3% | 15.91 ms |
-| **2** | 6/8 | 74.5% / 43.0% | 74.3% / 42.6% | 95.8% / 80.2% / 53.9% | 15.83 ms |
-| **4** *(50%)* | 4/8 | 47.7% / 29.7% | 49.2% / 27.9% | **94.8% / 72.2% / 52.1%** | 15.70 ms |
-| **6** | 2/8 | 24.4% / 19.5% | 25.5% / 14.8% | **90.0% / 59.0% / 47.3%** | 15.05 ms |
-| **7** *(1 left)* | 1/8 | 16.6% / 13.3% | 13.6% / 8.3% | **80.2% / 42.5% / 39.1%** | 14.82 ms |
+| **0** | 8/8 | 100.0 / 56.5 / 30.2% | 96.1 / 54.3 / 29.3% | 87.9 / 53.6 / 29.1% | 92.6 / 54.0 / 29.2% |
+| **1** | 7/8 | 87.2 / 50.6 / 27.5% | 85.2 / 48.3 / 26.3% | 83.7 / 53.1 / 28.8% | **86.9 / 53.7 / 29.0%** |
+| **2** | 6/8 | 74.2 / 44.5 / 24.5% | 73.3 / 42.5 / 23.2% | 80.6 / 53.0 / 28.6% | **83.3 / 53.2 / 28.9%** |
+| **4** *(50%)* | 4/8 | 48.7 / 29.1 / 16.6% | 49.4 / 30.0 / 16.9% | 72.9 / 51.7 / 27.7% | **75.4 / 52.4 / 27.9%** |
+| **6** | 2/8 | 23.4 / 15.4 / 9.0% | 24.8 / 15.1 / 9.0% | 60.1 / 47.8 / 25.6% | **62.0 / 48.4 / 25.7%** |
+| **7** *(1 left)* | 1/8 | 12.9 / 9.1 / 5.2% | 12.7 / 8.3 / 5.1% | **43.8 / 40.6 / 21.4%** | **43.8 / 40.6 / 21.4%** |
+
+### 6.5 Batch Query Ablation (`B = 1, 8, 32, 64`, `W = 8`, 3,490q)
+
+Cluster-grouped / cache-blocked batch kernels over a single TCP round-trip per batch ([doc_batch.jsonl](results/gcp-round2/doc_batch.jsonl), [ivf_batch.jsonl](results/gcp-round2/ivf_batch.jsonl), [dim_batch.jsonl](results/gcp-round2/dim_batch.jsonl)):
+
+| Batch ($B$) | **Doc Split** *(QPS · ms/q)* | **Dist. IVF** *(QPS · ms/q · $\rho$)* | **Dim `15×`** *(QPS · ms/q · $\rho$)* | **Dim `100×`** *(QPS · ms/q · $\rho$)* |
+|---:|---:|---:|---:|---:|
+| **1** *(online)* | `4.2` · `236.5 ms` | `52.0` · `18.61 ms` · `1.54` | **`54.6`** · **`17.29 ms`** · `1.00` | `42.2` · `22.52 ms` · `1.00` |
+| **8** | `10.4` · `95.0 ms` | `82.5` · `11.89 ms` · `1.19` | `52.8` · `18.08 ms` · `1.00` | `48.1` · `20.03 ms` · `1.00` |
+| **32** | `11.0` · `90.1 ms` | `117.1` · `8.40 ms` · `1.10` | `64.8` · `15.36 ms` · `1.00` | `54.9` · `16.61 ms` · `1.00` |
+| **64** *(offline)* | `11.3` · `88.1 ms` | **`142.9`** · **`6.88 ms`** · **`1.08`** | `71.1` · `13.69 ms` · `1.00` | `63.6` · `15.68 ms` · `1.00` |
+
+Batching highlights a crisp regime boundary: for **interactive single-query serving (`B = 1`)**, Dim Split wins on latency, p99 tail, and fault resilience; for **high-latency offline batch processing (`B = 32–64`, `439 ms` batch wall time)**, batching averages out IVF's per-query imbalance (`ρ: 1.54 → 1.08`) and lets workers reuse hot clusters in cache, giving Dist. IVF **2.0×** higher batch throughput (`142.9` vs `71.1 QPS`), while still remaining vulnerable to node failure.
 
 ---
 
@@ -165,17 +179,14 @@ Identical dropped worker indices `0..f-1` across all three methods ([doc_fault.j
 ```bash
 # 1. Pack the frozen spherical IVF index into one list-ordered binary corpus
 cargo build --release --locked
-target/release/distrag dim-study cloud-pack \
-  --data data --spherical artifacts/spherical-ivf --out artifacts/spherical-packed
+target/release/distrag dim-study cloud-pack artifacts/spherical-packed
 
 # 2. Launch workers (example: Dim Split W=8 on worker rank 0..7)
 target/release/distrag dim-study cloud-worker \
-  --packed artifacts/spherical-packed --data data \
-  --method dim --workers 8 --rank 0 --bind 0.0.0.0:9001
+  artifacts/spherical-packed dim 8 0 0.0.0.0:9001
 
-# 3. Run benchmark from coordinator (add --profile --net-probe or --drop 0,1,2,3)
+# 3. Run benchmark from coordinator (supports --batch B, --quorum Q, --drop 0,1,2,3, --profile, --net-probe)
 target/release/distrag dim-study cloud-bench \
-  --packed artifacts/spherical-packed --data data \
-  --method dim --workers 8 --probes 64 --limit 150 --queries 3490 \
-  --hosts 10.42.0.11:9001,10.42.0.12:9001,...,10.42.0.18:9001
+  artifacts/spherical-packed dim 8 --probes 64 --limit 150 --batch 1 --quorum 7 --queries 3490 \
+  10.83.0.11:9001 10.83.0.12:9001 ... 10.83.0.18:9001
 ```

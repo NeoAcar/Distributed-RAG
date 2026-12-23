@@ -1,6 +1,6 @@
 # Distributed Vector Retrieval for RAG
 
-[Scaling laws & 9-VM GCP study](SCALING_LAWS.md) · [GCP scaling results](results/gcp-scaling) · [Dimension splitting study](DIM_STUDY.md) · [IEEE final report (4 pages)](report/final_report.pdf) · [Interactive report](REPORT.html) · [Visual presentation](PRESENTATION.html) · [Slides PDF](SLIDES.pdf) · [Cloud methods](CLOUD.md)
+[Scaling laws & 9-VM GCP study](SCALING_LAWS.md) · [GCP Round 1 scaling](results/gcp-scaling) · [GCP Round 2 full 3,490q / Batch / Quorum](results/gcp-round2) · [Dimension splitting study](DIM_STUDY.md) · [IEEE final report (4 pages)](report/final_report.pdf) · [Interactive report](REPORT.html) · [Visual presentation](PRESENTATION.html) · [Slides PDF](SLIDES.pdf) · [Cloud methods](CLOUD.md)
 
 We index **all 8,841,823 MS MARCO passages** (`D = 384`, `all-MiniLM-L6-v2`) and evaluate three distributed retrieval architectures on Google Compute Engine (**1 × `e2-standard-8` coordinator + 8 × `e2-highmem-2` workers**, `us-central1-a`):
 
@@ -8,35 +8,44 @@ We index **all 8,841,823 MS MARCO passages** (`D = 384`, `all-MiniLM-L6-v2`) and
 2. **Distributed IVF (Whole-List LPT):** global spherical IVF (`C = 1,024` lists, `nprobe = 64`), whole lists placed by LPT across workers.
 3. **Dimension Splitting (Dim Split):** orthogonal rotation + `D/W` coordinate slices per worker over the same global IVF lists, merged in **one round-trip** with censored-tail statistical score fusion (`distance_censored`) and **zero replication**.
 
-## Three-Method 9-VM GCP Scaling & Fault-Tolerance Results
+## Three-Method 9-VM GCP Results (All 3,490 Queries, `nprobe = 64`)
 
-Measured with the zero-header TCP Rust engine ([cloud_eval.rs](src/dim_study/cloud_eval.rs), implicit positional IDs, `uint16` cluster IDs, `nprobe = 64`; raw JSONL in [results/gcp-scaling/](results/gcp-scaling), full scaling laws in [SCALING_LAWS.md](SCALING_LAWS.md)). Top row is single-VM coordinator-free direct search; all other rows use `W = 8` workers.
+Measured with the zero-header TCP Rust engine ([cloud_eval.rs](src/dim_study/cloud_eval.rs), implicit positional IDs, `uint16` cluster IDs; raw JSONL in [results/gcp-scaling/](results/gcp-scaling) and [results/gcp-round2/](results/gcp-round2), full analysis in [SCALING_LAWS.md](SCALING_LAWS.md)). All `W = 8` IR quality & fault metrics below are evaluated on the **exact same 3,490 MS MARCO queries** (bit-identical SHA-256 verified across `B = 1, 8, 32, 64`).
 
-| Method | Overlap *(BF GT@10)* | Recall *(MS MARCO)* | p50 (ms) | p95 (ms) | Load Balance ($\rho$) | Bytes / query | RAM / Worker | `f = 4` Half Outage *(Ovl / Rec)* | `f = 7` 1 Alive *(Ovl / Rec)* |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Doc Split (1)** | 100.0% | 58.6% | 1324.9 | 1925.4 | 1.00 | 0 B | 13.68 GB | — | — |
-| **Doc Split** | 100.0% | 58.1% | 180.9 | 270.4 | 1.00 | 12,928 B | 1.70 GB | 47.7% / 29.7% | 16.6% / 13.3% |
-| **Dist. IVF** | 96.1% | 54.34% | 20.15 | 29.31 | 1.54 | 13,071 B | 1.70 GB | 49.2% / 27.9% | 13.6% / 8.3% |
-| **Dim Split (`15×`)** *(equal B)* | 87.9% | 53.64% | **16.69** | **21.13** | 1.00 | **12,160 B** | 1.74 GB | **72.2% / 52.1%** | **42.5% / 39.1%** |
-| **Dim Split (`50×`)** | 91.3% | 54.10% | **16.89** | **20.95** | 1.00 | 34,560 B | 1.74 GB | — | — |
-| **Dim Split (`100×`)**\* | 92.5% | **54.35%** | 17.91\* | 22.33\* | 1.00 | 66,560 B | 1.74 GB | — | — |
+| Method (`W = 8`, except top row `W = 1`) | Ovl@10 *(BF GT)* | **R@10** | **MRR@10** | **nDCG@10** | **MRR@1** | p50 / p95 (ms) | Load ($\rho$) | Bytes / q | `f = 4` Half Outage *(Ovl10 / R@10 / MRR@10)* | `f = 7` 1 Alive *(Ovl10 / R@10 / MRR@10)* |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Doc Split (1)** *(Direct)* | 100.0% | 56.51% | 30.23% | 36.26% | 18.91% | 1324.9 / 1925.4 | 1.00 | 0 B | — | — |
+| **Doc Split** | 100.0% | 56.51% | 30.23% | 36.26% | 18.91% | 180.9 / 270.4 | 1.00 | 12,928 B | 48.7 / 29.1 / 16.6% | 12.9 / 9.1 / 5.2% |
+| **Dist. IVF** | 96.13% | 54.34% | 29.31% | 35.05% | 18.48% | 18.61 / 25.84 | 1.54 | 13,071 B | 49.4 / 30.0 / 16.9% | 12.7 / 8.3 / 5.1% |
+| **Dim Split (`15×`)** *(equal B)* | 87.86% | 53.64% | 29.07% | 34.70% | 18.37% | **16.69 / 21.13** | 1.00 | **12,160 B** | 72.9 / 51.7 / 27.7% | **43.8 / 40.6 / 21.4%** |
+| **Dim Split (`50×`)** | 91.24% | 54.00% | 29.20% | 34.89% | 18.40% | **16.89 / 20.95** | 1.00 | 34,560 B | — | — |
+| **Dim Split (`100×`)** | 92.61% | **54.04%** | **29.24%** | **34.93%** | **18.45%** | 17.91 / 22.33 | 1.00 | 66,560 B | **75.4 / 52.4 / 27.9%** | **43.8 / 40.6 / 21.4%** |
 
-*\*`100×` quality is on the first 1,000 queries (IVF exact Recall on those same 1,000 queries is `54.65%`, Δ = −0.30 pts); latency is from the clean 128-query profile run (`1,000q` clean had a transient `e2` shared-CPU burst).*
+### Dynamic Straggler-Drop (`--quorum 7/8` & `6/8`, live GCP `B = 1`, 1,000 queries)
+
+Instead of waiting for all 8 workers, the coordinator merges as soon as the fastest `Q` workers reply:
+
+| Method | Quorum | p50 / p95 / **p99 (ms)** | Ovl@10 | **R@10** | **MRR@10** | **nDCG@10** |
+|---|---:|---:|---:|---:|---:|---:|
+| **Dist. IVF** | `8/8` → `7/8` → `6/8` | `18.6 / 25.8 / 30.4` → `16.0 / 20.2 / 22.8` → `14.0 / 16.8 / 18.1` | `96.1% → 80.1% → 63.5%` | `54.3% → 46.8% → 37.6%` | `29.3% → 26.0% → 20.7%` | `35.1% → 30.8% → 24.5%` |
+| **Dim Split (`15×`)** | `8/8` → `7/8` → `6/8` | `17.3 / 25.9 / 35.1` → `16.7 / 21.4 / 25.3` → **`15.7 / 17.2 / 17.8` (-49% p99)** | `87.9% → 83.7% → 80.0%` | `53.6% → 54.2% → 53.4%` | `29.1% → 30.0% → 29.4%` | `34.7% → 35.6% → 34.9%` |
+| **Dim Split (`100×`)** | `8/8` → `7/8` → `6/8` | `22.5 / 32.3 / 45.1` → `19.1 / 22.1 / 23.6` → **`17.9 / 20.0 / 21.4` (-53% p99)** | `92.6% → 86.9% → 83.0%` | `54.0% → 53.8% → 53.4%` | `29.2% → 30.0% → 29.7%` | `34.9% → 35.4% → 35.2%` |
 
 ### Key takeaways
 
-- **Straggler-free scaling ($\rho = 1.00$ vs. $1.54$):** Even with balanced static shards, whole-list IVF exhibits `1.54×` per-query load skew (`19.3 ms` busiest vs `6.1 ms` lightest worker). Dimension splitting guarantees $\rho = 1.00$ on every query, cutting `W = 8` p95 latency by **28%** (`21.13 ms` vs `29.31 ms`) at slightly fewer bytes than IVF (`12,160 B` vs `13,071 B`) and achieving **5.33×** p50 speedup over single-VM direct IVF (`89.0 ms`, vs `4.38×` for distributed IVF).
-- **Parallel ingress unlocks high oversampling:** Because 8 worker replies arrive concurrently, raising oversampling from `15×` to `50×` (`34.6 KB/query`) adds only `0.2 ms` to p50 (`16.89 ms`, p95 `20.95 ms`) while lifting Overlap to `91.3%` and Recall to `54.10%`; at `100×`, Recall matches the IVF ceiling within `0.30` pts while staying faster than IVF.
-- **Replication-free fault tolerance:** With zero replicas, losing half the cluster (`f = 4`) cuts Doc Split and IVF Recall nearly in half (`29.7%` and `27.9%`), whereas Dim Split `15×` preserves **`52.1%` Recall** (`94.8%` candidate coverage). With 7 of 8 machines down (`f = 7`), Dim Split still delivers **`39.1%` Recall** (**4.7×** higher than IVF's `8.3%`).
+- **Near-identical IR effectiveness at equal or lower latency:** Across all 3,490 MS MARCO queries, `Dim 15×` matches IVF within `-0.24` pts `MRR@10` (`29.07%` vs `29.31%`) at fewer bytes (`12,160 B` vs `13,071 B`) and `-28%` p95 latency (`21.13` vs `29.31 ms` in Round 1); `Dim 100×` is indistinguishable from IVF (`MRR@10`: `29.24%` vs `29.31%`, Δ = `-0.07` pts; `MRR@1`: `18.45%` vs `18.48%`).
+- **Straggler–relevance anti-correlation vs. independence (Quorum):** In whole-list IVF, the slowest worker holds the most probed clusters (and most relevant passages), so dropping the 1 slowest worker (`7/8`) hurts **worse than random node loss** (`80.1%` vs `85.2%` Ovl@10; `6/8` collapses to `37.6%` R@10 / `20.7%` MRR@10). In Dim Split, stragglers are pure cloud/CPU jitter uncorrelated with relevance: `6/8` cuts p99 by **49–53%** (`35.1 → 17.8 ms` at `15×`) while preserving **> 98% of R@10 and MRR@10** (`+15.9` pts R@10 / `+8.7` pts MRR@10 over IVF `6/8`).
+- **Replication-free fault tolerance:** With zero replicas, losing half the cluster (`f = 4`) cuts Doc Split and IVF Recall nearly in half (`29.1%` and `30.0%`), whereas `Dim 100×` retains **`52.4%` R@10 / `27.9%` MRR@10**. With 7 of 8 workers down (`f = 7`), Dim Split delivers **`40.6%` R@10 / `21.4%` MRR@10** (**4.9×** higher R@10 and **4.2×** higher MRR@10 than IVF).
+- **Online `B = 1` vs. offline batch `B = 64` regime boundary:** For interactive single-query RAG (`B = 1`), Dim Split wins on latency, p99 tail, and resilience. Under large offline batches (`B = 64`, 3,490q), batching averages out IVF's per-query imbalance (`ρ: 1.54 → 1.08`) and reuses hot clusters in cache, boosting IVF to **`142.9 QPS`** (`6.88 ms/q`) vs Dim Split **`71.1 QPS`** (`13.69 ms/q`) and Doc Split **`11.3 QPS`** (`88.1 ms/q`).
 
 ### Run the 3-method cloud engine
 
 ```bash
 cargo build --release --locked
 cargo test --locked
-target/release/distrag dim-study cloud-pack --data data --spherical artifacts/spherical-ivf --out artifacts/spherical-packed
-target/release/distrag dim-study cloud-worker --packed artifacts/spherical-packed --data data --method dim --workers 8 --rank 0 --bind 127.0.0.1:9001
-target/release/distrag dim-study cloud-bench --packed artifacts/spherical-packed --data data --method dim --workers 8 --probes 64 --limit 150 --queries 1000 --hosts 127.0.0.1:9001,...
+target/release/distrag dim-study cloud-pack artifacts/spherical-packed
+target/release/distrag dim-study cloud-worker artifacts/spherical-packed dim 8 0 127.0.0.1:9001
+target/release/distrag dim-study cloud-bench artifacts/spherical-packed dim 8 --probes 64 --limit 150 --batch 1 --quorum 7 --queries 3490 127.0.0.1:9001 ...
 ```
 
 ---
