@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Distributed IVF-Flat for RAG · From one scan to eight workers</title>
+<title>Distributed Vector Retrieval for RAG · IVF-Flat & Dimension Splitting</title>
 <style>
 body{margin:0;background:#14293b;display:grid;place-items:center;height:100vh;overflow:hidden}
 @page{size:1280px 720px;margin:0}
@@ -29,6 +29,7 @@ body{margin:0;background:#14293b;display:grid;place-items:center;height:100vh;ov
 #story .bar span{display:block;height:23px;background:var(--sea)}
 #story .bar:first-child span{background:var(--fire)}
 #story .row{display:grid;align-items:center;padding:8px 16px;border-bottom:1px solid #b9ceca;text-align:right;font-size:22px}
+#story .two .row,#story .row.tight{font-size:18px;padding:7px 10px}
 #story .row>*:first-child{text-align:left}
 #story .row:first-child{background:var(--ink);color:white;font:bold 19px Arial}
 #story .row.mark{background:#cfeee1;color:#064d47;font-weight:bold}
@@ -66,7 +67,7 @@ const n=x=>Math.round(x).toLocaleString('en-US'),ms=x=>x.toFixed(2),pc=x=>(100*x
 const exact=c.direct[0],v=c.lpt8[64],paths=['direct','lpt1','lpt2','lpt4','lpt8'],labels=['Direct','TCP × 1','TCP × 2','TCP × 4','TCP × 8'],P=[1,2,4,8],ps=[4,16,64,256,1024];
 const two=(a,b)=>`<div class="two"><div>${a}</div><div>${b}</div></div>`,term=t=>`<div class="term">${t}</div>`,eq=t=>`<div class="eq">${t}</div>`,big=t=>`<div class="big">${t}</div>`,dim=t=>`<div class="dim">${t}</div>`;
 const bars=(names,vals,unit=' ms',fmt=ms)=>'<div>'+vals.map((x,i)=>`<div class="bar">${names[i]}<i><span style="width:${100*x/Math.max(...vals)}%"></span></i>${fmt(x)}${unit}</div>`).join('')+'</div>';
-const table=(head,rows,highlight=-1)=>[head,...rows].map((row,i)=>`<div class="row ${i===highlight+1&&i?'mark':''}" style="grid-template-columns:1.25fr repeat(${row.length-1},1fr)">${row.map(z=>'<span>'+z+'</span>').join('')}</div>`).join('');
+const table=(head,rows,highlight=-1,wide=false)=>[head,...rows].map((row,i)=>`<div class="row ${wide?'tight':''} ${i===highlight+1&&i?'mark':''}" style="grid-template-columns:${wide?'1.85fr':'1.25fr'} repeat(${row.length-1},1fr)">${row.map(z=>'<span>'+z+'</span>').join('')}</div>`).join('');
 const slides=[],add=(part,title,body,next,foot='MS MARCO   /   8,841,823 passages   /   64 evaluation queries')=>slides.push({part,title,body,next,foot});
 const svg=(title,content)=>`<svg role="img" aria-label="${title}" viewBox="0 0 540 310" font-family="Arial" font-size="19" fill="#17273a">${content}</svg>`;
 const line=(x,y,a,b,color='#c6d1d1',dash='',width=2)=>`<path d="M${x} ${y} L${a} ${b}" fill="none" stroke="${color}" stroke-width="${width}" stroke-dasharray="${dash}"/>`;
@@ -221,7 +222,93 @@ term(`      Exact          64 probes
 
  p95 retrieval time · ms`),
 `<b>Move right</b>　IVF skips lists and risks missing neighbors.<p><b>Move down</b>　Workers share the same scan. Every distributed result matched direct search at that probe count.</p>${big(n(v.overlap*640)+' / 640')}${dim('Exact neighbors recovered at 64 probes. At 256 probes all 640 were recovered on this sample.')}`),
-'At 50 ms p95, extra workers let us move from 16 to 64 probes.','First sweep · 3,456 query and setting comparisons against direct search');
+'Whole-list IVF still has per-query stragglers (ρ = 1.54) and loses f/W data on failure. Can we split dimensions instead?','First sweep · 3,456 query and setting comparisons against direct search');
+
+// === PART 08: DIMENSION SPLITTING & 9-VM GCP STUDY (ALL 3,490 QUERIES) ===
+const gcpFoot='9-VM GCP (1×e2-standard-8 + 8×e2-highmem-2)   /   8,841,823 passages   /   3,490 queries · nprobe = 64';
+const green='#1b7f4b',purple='#6d28d9';
+
+add('08   /   Dimension Splitting     ·     Architecture','Split coordinates, not documents',two(
+term(`   <b>q → 1,024 global centroids</b>
+      64 probed lists + Rq
+     ┌──────────┼──────────┐
+     ▼          ▼          ▼
+ Worker 0   Worker 1 … Worker 7
+ 0..47      48..95     336..383
+ <b>all 8.84M docs (1.74 GB each)</b>
+     └──────────┼──────────┘
+                ▼
+  <b>1-RTT censored merge → top 10</b>`),
+`Apply an orthogonal rotation <b>Rx</b> (RᵀR = I) so every coordinate slice carries equal variance, then give each worker <b>D/W = 48</b> dimensions of the same 1,024 global IVF lists.<p><b>Every worker scans the exact same rows</b> on 1/W coordinates → per-query balance is <b>ρ = 1.00</b> by construction.</p>${dim('Re-clustering needs 0 B vector shuffle across machines (only 17 MB assign.u16).')}`),
+'How do we merge partial 48-D scores in one round-trip without blowing up network traffic?',gcpFoot);
+
+add('08   /   Dimension Splitting     ·     One-Round Protocol','Zero headers, equal bytes, censored fusion',two(
+term(`Coordinator         8 Dim Workers
+     │                   │
+     │  48 floats + 64×u16
+     ├── <b>320 B/W (2,560 B)</b> ─►│
+     │                   │ scan 557k×48
+     │  L=150 (u32, f32) │
+     │◄─ <b>1,200 B/W (9,600 B)</b>─┤
+     │                   │
+<b>Total: 12,160 B/q</b> (IVF: 13,071 B)`),
+`Session parameters are negotiated once (44 B). Per query, zero headers and implicit positional IDs (0 B ID RAM) are used.${eq('s<sub>w</sub> = q<sub>w</sub>·x<sub>w</sub> − ½(‖x<sub>w</sub>‖² + ‖q<sub>w</sub>‖²)')}Missing worker scores are upper-bounded by each worker’s L-th cutoff and imputed via <b>truncated-normal / Mills-ratio</b> expectation in <b>0.31 ms</b> (15×).<p>${dim('At 15× (L=150), Dim Split uses 7% fewer bytes than IVF; parallel ingress makes 50× (+0.11 ms) nearly free.')}</p>`),
+'How close does one-round censored fusion get to full-vector IVF across all 3,490 MS MARCO queries?',gcpFoot);
+
+add('08   /   9-VM GCP Study     ·     Full 3,490-Query IR','Matching IVF ranking quality at lower p95',
+table(['Method (W = 8)','Ovl@10','R@10','MRR@10','nDCG@10','MRR@1','p50 / p95','ρ'],[
+ ['Doc Split (1 Direct)','100.0%','56.51%','30.23%','36.26%','18.91%','1325 / 1925','1.00'],
+ ['Doc Split','100.0%','56.51%','30.23%','36.26%','18.91%','181 / 270','1.00'],
+ ['Dist. IVF (LPT)','96.13%','54.34%','29.31%','35.05%','18.48%','20.2 / 29.3','1.54'],
+ ['Dim 15× (12.2 KB)','87.86%','53.64%','29.07%','34.70%','18.37%','16.7 / 21.1','1.00'],
+ ['Dim 50× (34.6 KB)','91.24%','54.00%','29.20%','34.89%','18.40%','16.9 / 21.0','1.00'],
+ ['Dim 100× (66.6 KB)','92.61%','54.04%','29.24%','34.93%','18.45%','17.9 / 22.3','1.00']
+],3,true)+
+`<p>At equal bytes (<b>15×</b>), Dim Split cuts p95 by <b>28%</b> with only −0.24 pts MRR@10. At <b>100×</b>, MRR@10 (−0.07 pts) and MRR@1 (−0.03 pts) are statistically tied with IVF.</p>${dim('Bit-exact SHA-256 verified across B = 1, 8, 32, 64. All W = 8 quality numbers are on the exact same 3,490 queries.')}`,
+'How do the three methods scale from 1 coordinator-free VM up to 8 workers?',gcpFoot);
+
+add('08   /   9-VM GCP Study     ·     Strong Scaling','Straggler-free scaling from 1 to 8 VMs',two(
+plot('p50 speedup vs. coordinator-free W=1 Direct',[ideal,['Doc Split (7.32×)',purple,[1,1.98,3.67,7.32]],['Dim Split 15× (5.33×)',sea,[1,1.86,3.33,5.33]],['Dist. IVF (4.38×)',fire,[1,1.78,2.48,4.38]]]),
+table(['W','Doc p50','IVF p50 (ρ)','Dim 15× p50'],[
+ ['1 Direct','1324.9','88.26 (1.00)','89.00 (1.00)'],
+ ['2 TCP','667.7','49.55 (1.11)','47.89 (1.00)'],
+ ['4 TCP','360.8','35.53 (1.27)','26.69 (1.00)'],
+ ['8 TCP','180.9','20.15 (1.54)','16.69 (1.00)']
+],3)+
+`<p>IVF’s busiest worker scans <b>19.3 ms</b> while its lightest finishes in <b>6.1 ms</b> (ρ = 1.54). Dim Split locks ρ = 1.00 on every query.</p>${dim('ABBA Pass B (512q): Dim 16.4× 16.27/20.40 ms vs. IVF 18.80/26.47 ms.')}`),
+'What happens when workers actually crash — with zero replication?',gcpFoot);
+
+add('08   /   9-VM GCP Study     ·     Zero-Replication Failures','Surviving 50%–87.5% node loss with zero replicas',two(
+'<div id="faultSvg"></div><div id="faultBtns"></div>',
+'<div id="faultText"></div>'),
+'If Dim Split shrugs off dead workers, can we intentionally drop slow stragglers at query time?',gcpFoot);
+
+add('08   /   9-VM GCP Study     ·     Dynamic Straggler-Drop','Quorum 6/8 slashes p99 by 49% without losing MRR',two(
+'<div id="quorumSvg"></div><div id="quorumBtns"></div>',
+'<div id="quorumText"></div>'),
+'What happens when queries arrive in large offline batches instead of one at a time?',gcpFoot);
+
+const batchB=[1,8,32,64];
+function batchPlot(){
+ const X=i=>62+i*142,Y=v=>258-v*1.52;
+ let b=[0,30,60,90,120,150].map(y=>line(62,Y(y),495,Y(y))+txt(48,Y(y)+6,y,'#425669','end')).join('');
+ b+=batchB.map((v,i)=>txt(X(i),283,'B='+v)).join('')+txt(280,305,'Batch size (queries per TCP round-trip)');
+ for(const [lbl,col,vals] of [['Dist. IVF',fire,[52.0,82.5,117.1,142.9]],['Dim 15×',sea,[54.6,52.8,64.8,71.1]],['Dim 100×',green,[42.2,48.1,54.9,63.6]],['Doc Split',purple,[4.2,10.4,11.0,11.3]]]){
+  b+=vals.map((v,i)=>(i?line(X(i-1),Y(vals[i-1]),X(i),Y(v),col,'',3):'')+dot(X(i),Y(v),5,col)).join('');
+ }
+ return svg('Batch throughput QPS versus batch size',b)+dim(`<strong style="color:${fire}">● Dist. IVF (142.9)</strong>　<strong style="color:${sea}">● Dim 15× (71.1)</strong>　<strong style="color:${green}">● Dim 100× (63.6)</strong>　<strong style="color:${purple}">● Doc (11.3)</strong>`);
+}
+add('08   /   9-VM GCP Study     ·     Batch Ablation & Takeaways','Clear regime boundary: Online RAG vs. Offline Batch',two(
+batchPlot(),
+table(['Batch','IVF QPS (ρ)','Dim 15× QPS','Doc QPS'],[
+ ['B = 1','52.0 (1.54)','54.6 (1.00)','4.2'],
+ ['B = 8','82.5 (1.19)','52.8 (1.00)','10.4'],
+ ['B = 32','117.1 (1.10)','64.8 (1.00)','11.0'],
+ ['B = 64','142.9 (1.08)','71.1 (1.00)','11.3']
+],3)+
+`<p><b>Online RAG (B = 1) + p99 Quorum + Zero-Replica Resilience → Dim Split.</b></p><p><b>Offline batch (B = 64):</b> batching averages out IVF skew (ρ: 1.54 → 1.08) and reuses hot clusters in cache → <b>Dist. IVF wins throughput (2.0×)</b>.</p>`),
+'Code, 112 GCP measurements, and scaling laws: github.com/NeoAcar/Distributed-RAG',gcpFoot);
+
 root.innerHTML=slides.map(({part,title,body,next,foot},i)=>`${i%2?'':'<div class="sheet">'}<article><div class="cap">${part}<span>${i+1} / ${slides.length}</span></div><h2>${title}</h2><div class="content">${body}</div><div class="next">${next}</div><div class="foot">${foot}<div class="progress">${slides.map((_,j)=>`<i class="${j<=i?'on':''}"></i>`).join('')}</div></div></article>${i%2?'</div>':''}`).join('');
 const el=id=>document.getElementById(id);
 function switcher(id,opts,init,render,suffix=''){
@@ -248,6 +335,47 @@ switcher('fractions',[0,5,10,25],10,z=>{
  el('amd').innerHTML=plot('Amdahl speedup model',[ideal,[z+'% serial',sea,vs]]);
  el('bound').innerHTML=`At ${z}% serial work, eight workers give <b>${ms(vs[3])}×</b>. ${s?'The ceiling is '+ms(1/s)+'× as P grows.':'The model scales linearly.'}`;
 },'%');
+
+// Interactive switchers for Part 08: Fault Tolerance (3,490q) & Dynamic Quorum (1,000q)
+const fXs=[0,1,2,4,6,7];
+const faultData={
+ 'Recall@10':{max:60,ticks:[0,15,30,45,60],doc:[56.51,50.57,44.53,29.11,15.35,9.11],ivf:[54.34,48.33,42.49,29.96,15.10,8.31],dim15:[53.64,53.09,52.96,51.71,47.78,40.64],dim100:[54.04,53.69,53.19,52.35,48.42,40.64]},
+ 'MRR@10':{max:34,ticks:[0,10,20,30],doc:[30.23,27.45,24.46,16.62,8.95,5.23],ivf:[29.31,26.26,23.22,16.89,8.98,5.09],dim15:[29.07,28.80,28.64,27.72,25.60,21.42],dim100:[29.24,28.99,28.85,27.87,25.72,21.42]},
+ 'Overlap@10':{max:104,ticks:[0,25,50,75,100],doc:[100,87.16,74.21,48.71,23.43,12.87],ivf:[96.13,85.20,73.34,49.42,24.75,12.68],dim15:[87.86,83.73,80.56,72.91,60.06,43.83],dim100:[92.61,86.92,83.27,75.42,61.99,43.83]}
+};
+switcher('faultBtns',['Recall@10','MRR@10','Overlap@10'],'Recall@10',metric=>{
+ const fd=faultData[metric],X=f=>60+(f/7)*435,Y=v=>258-(v/fd.max)*226;
+ let b=fd.ticks.map(y=>line(60,Y(y),495,Y(y))+txt(48,Y(y)+6,y+'%','#425669','end')).join('');
+ b+=fXs.map(f=>txt(X(f),283,'f='+f)).join('')+txt(280,305,'Failed workers out of 8 (zero replication)');
+ const theo=fXs.map(f=>fd.ivf[0]*(8-f)/8);
+ for(const [col,vals,dash] of [['#697789',theo,'6 5'],[purple,fd.doc,''],[fire,fd.ivf,''],[sea,fd.dim15,''],[green,fd.dim100,'']]){
+  b+=vals.map((v,i)=>(i?line(X(fXs[i-1]),Y(vals[i-1]),X(fXs[i]),Y(v),col,dash,dash?2:3):'')+dot(X(fXs[i]),Y(v),dash?3:5,col)).join('');
+ }
+ el('faultSvg').innerHTML=svg('Fault tolerance under f=0..7 worker failures',b)+dim(`<strong style="color:${green}">● Dim 100×</strong>　<strong style="color:${sea}">● Dim 15×</strong>　<strong style="color:${fire}">● IVF</strong>　<strong style="color:${purple}">● Doc</strong>`);
+ el('faultText').innerHTML=table(['Failed','IVF','Dim 15×','Dim 100×'],[[0,0],[4,3],[7,5]].map(([f,idx])=>['f = '+f+(f===4?' (50%)':f===7?' (1 left)':''),fd.ivf[idx].toFixed(1)+'%',fd.dim15[idx].toFixed(1)+'%',fd.dim100[idx].toFixed(1)+'%']),1)+
+ `<p>Doc &amp; IVF partition rows, so both collapse linearly along <b>(1 − f/8)</b>. Dim Split keeps every document on every surviving worker.</p>${dim(`At f = 7 (1 worker alive), Dim Split retains ${(fd.dim100[5]/fd.ivf[5]).toFixed(1)}× IVF’s ${metric}.`)}`;
+});
+
+const qData={
+ 'MRR@10':{min:18,max:32,ticks:[20,24,28,32],ivf:[[30.41,29.31,'8/8'],[22.84,25.97,'7/8'],[18.06,20.65,'6/8']],d15:[[35.14,29.07,'8/8'],[25.25,30.00,'7/8'],[17.83,29.36,'6/8']],d100:[[45.13,29.24,'8/8'],[23.61,29.95,'7/8'],[21.39,29.71,'6/8']]},
+ 'Recall@10':{min:34,max:58,ticks:[36,44,52,58],ivf:[[30.41,54.34,'8/8'],[22.84,46.80,'7/8'],[18.06,37.55,'6/8']],d15:[[35.14,53.64,'8/8'],[25.25,54.20,'7/8'],[17.83,53.40,'6/8']],d100:[[45.13,54.04,'8/8'],[23.61,53.80,'7/8'],[21.39,53.40,'6/8']]},
+ 'Overlap@10':{min:60,max:100,ticks:[60,70,80,90,100],ivf:[[30.41,96.13,'8/8'],[22.84,80.08,'7/8'],[18.06,63.46,'6/8']],d15:[[35.14,87.86,'8/8'],[25.25,83.70,'7/8'],[17.83,80.03,'6/8']],d100:[[45.13,92.61,'8/8'],[23.61,86.91,'7/8'],[21.39,83.04,'6/8']]}
+};
+switcher('quorumBtns',['MRR@10','Recall@10','Overlap@10'],'MRR@10',metric=>{
+ const qd=qData[metric],X=v=>64+(v-15)/33*430,Y=v=>258-(v-qd.min)/(qd.max-qd.min)*224;
+ let b=qd.ticks.map(y=>line(64,Y(y),495,Y(y))+txt(52,Y(y)+6,y+'%','#425669','end')).join('');
+ b+=[15,25,35,45].map(x=>txt(X(x),283,x+'ms')).join('')+txt(280,305,'Live GCP p99 latency (ms) — left & up is better');
+ for(const [col,arr,dy] of [[fire,qd.ivf,20],[sea,qd.d15,-10],[green,qd.d100,-10]]){
+  b+=arr.map(([px,py,lbl],i)=>(i?line(X(arr[i-1][0]),Y(arr[i-1][1]),X(px),Y(py),col,'',3):'')+dot(X(px),Y(py),5.5,col)+txt(X(px),Y(py)+(i===0&&col===fire?-10:dy),lbl,col)).join('');
+ }
+ el('quorumSvg').innerHTML=svg('Dynamic Quorum p99 versus quality',b)+dim(`<strong style="color:${sea}">● Dim 15×</strong>　<strong style="color:${green}">● Dim 100×</strong>　<strong style="color:${fire}">● Dist. IVF</strong>`);
+ el('quorumText').innerHTML=table(['Method','8/8 p99','6/8 p99','6/8 '+metric],[
+  ['Dist. IVF','30.4 ms','18.1 ms',qd.ivf[2][1].toFixed(1)+'%'],
+  ['Dim 15×','35.1 ms','17.8 ms (−49%)',qd.d15[2][1].toFixed(1)+'%'],
+  ['Dim 100×','45.1 ms','21.4 ms (−53%)',qd.d100[2][1].toFixed(1)+'%']
+ ],1)+
+ `<p><b>Straggler–relevance anti-correlation:</b> in IVF, the slowest worker holds the most probed clusters, so dropping it hurts <i>worse than random failure</i>.</p>${dim('In Dim Split, stragglers are pure cloud jitter: 6/8 cuts p99 in half while preserving >98% of MRR@10.')}`;
+});
 const sheets=[...root.querySelectorAll('article')];let index=0;
 function go(i){index=Math.max(0,Math.min(sheets.length-1,i));sheets.forEach((s,j)=>s.classList.toggle('active',index===j))}
 if(deck){

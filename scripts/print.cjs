@@ -23,7 +23,7 @@ async function exportPDF(page,name,expected) {
     }
   }else{
     for(let i=1;i<expected;i++)await page.keyboard.press('ArrowRight');
-    if(!(await page.innerText('article.active')).includes('Which change made the difference?')) throw Error('Slide navigation failed');
+    if(!(await page.innerText('article.active')).includes('Clear regime boundary')) throw Error('Slide navigation failed');
   }
   await page.emulateMedia({media:'print'});
   for(const [box,target] of [['toy','fieldView'],['probeButtons','curveText'],['limits','budgetGrid'],['fractions','bound']]){
@@ -62,7 +62,7 @@ async function exportPDF(page,name,expected) {
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined,args:['--disable-gpu','--disable-dev-shm-usage']});
   try {
-    for(const [name,expected] of [['REPORT',28],['SLIDES',22]]) {
+    for(const [name,expected] of [['REPORT',35],['SLIDES',29]]) {
       const page=await browser.newPage({viewport:{width:1280,height:720}});
       await exportPDF(page,name,expected);
       await page.close();
