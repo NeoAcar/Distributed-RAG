@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 2,
+  "toolVersion": "0.4.1",
+  "lastExportAt": "2026-12-25T13:00:36.389Z",
+  "sessions": [
+    {
+      "sessionId": "e10e0d25-8da5-49a8-a52f-d2a17f100d40",
+      "author": "[Uye-2]",
+      "exportedAt": "2026-12-25T13:00:36.383Z",
+      "title": "Local repo GitHub senkronizasyonu",
+      "firstTimestamp": "2026-12-24T21:18:52.028Z",
+      "lastTimestamp": "2026-12-25T12:59:23.749Z",
+      "totalRedactionHits": 66,
+      "totalMalformed": 0,
+      "totalRecovered": 0,
+      "totalSkipped": 0,
+      "sourceMtimeMs": 1798203589428.4646,
+      "sourceRecordCount": 862,
+      "artifacts": [
+        {
+          "kind": "transcript",
+          "bundlePath": "main.jsonl",
+          "originalRelativePath": "",
+          "recordCount": 862,
+          "redactionHits": 66,
+          "bytes": 2057171,
+          "resumeBytes": 2057171
+        },
+        {
+          "kind": "tool-result",
+          "bundlePath": "tool-results/b5v7e2nfx.txt",
+          "originalRelativePath": "tool-results/b5v7e2nfx.txt",
+          "redactionHits": 0,
+          "bytes": 128672
+        },
+        {
+          "kind": "tool-result",
+          "bundlePath": "tool-results/bemoor6t7.txt",
+          "originalRelativePath": "tool-results/bemoor6t7.txt",
+          "redactionHits": 0,
+          "bytes": 33407
+        }
+      ],
+      "exportedWith": "0.4.1",
+      "context": {
+        "editedFiles": [
+          "{{HOME}}\\.claude\\plans\\c-users-user-downloads-k-piped-blanket-of-e10e0d25-8da5-49a8-a52f-d2a17f100d40.md"
+        ],
+        "uncommittedEdits": [],
+        "commands": 86,
+        "failedCommands": 5,
+        "userTurns": 12
+      }
+    }
+  ]
+}

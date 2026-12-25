@@ -1,0 +1,236 @@
+# Scaling Laws & 9-VM GCP Validation for One-Round Distributed Retrieval
+
+This report formalizes the scaling laws for **one-round distributed vector retrieval** across our three architectures—**Document Sharding (Doc Split)**, **Distributed IVF (Whole-List LPT)**, and **Dimension Splitting (Dim Split)**—and validates them on a 9-VM Google Compute Engine cluster (`1 × e2-standard-8` coordinator + `8 × e2-highmem-2` workers, `us-central1-a`) over all **8,841,823 MS MARCO passages** (`D = 384`, spherical global IVF with `C = 1,024` lists and fixed `nprobe = 64`).
+
+All raw measurements live in [results/gcp-scaling/](results/gcp-scaling) and were produced by the zero-header TCP engine in [src/dim_study/cloud_eval.rs](src/dim_study/cloud_eval.rs). There is **no replication, no erasure coding, no compression, and no second network round-trip**.
+
+---
+
+## 1. Notation & Frozen Workload
+
+| Symbol | Meaning | Value in GCP study |
+|---|---|---:|
+| $N$ | Corpus size (documents) | 8,841,823 |
+| $D$ | Embedding dimension | 384 |
+| $W$ | Provisioned workers ($W \mid D$) | 1, 2, 4, 8 |
+| $C$ | Global spherical IVF lists | 1,024 |
+| $p$ | Lists probed per query (`nprobe`) | 64 |
+| $S$ | Documents in the $p$ selected lists | 557,083 mean (3,490q) |
+| $A$ | Active workers per query (whole-list IVF) | 7.9991 mean ($W=8$) |
+| $k$ | Final top-$k$ returned | 10 |
+| $o$ | Oversampling factor ($L = k \cdot o$) | 1×–100× (15× = 150) |
+| $U$ | Distinct candidate IDs across Dim Split replies | 866.2 mean ($o = 15\times$) |
+
+Under balanced lists, expected scan volume is $S \approx Np/C = 552{,}614$ (measured mean: **557,083**, `6.30%` of the corpus).
+
+---
+
+## 2. Parallel Compute & Per-Query Load Balance ($\rho$)
+
+Let $s_w$ be the number of full documents scanned by worker $w$ on a single query (with $\sum_w s_w = S$ for IVF, and $s_w = N/W$ for Doc Split). Every worker in Dim Split scans all $S$ routed rows over $D/W$ coordinates.
+
+| Method | Worker coordinate work (MACs) | Cluster total MACs | Bottleneck worker | Per-query imbalance $\rho = \frac{\max_w \text{work}_w}{\text{mean}_w \text{work}_w}$ |
+|---|---:|---:|---:|---:|
+| **Doc Split** | $D \cdot N / W$ | $ND$ | $D \lceil N/W \rceil$ | **1.00** (always) |
+| **Dist. IVF (LPT)** | $D \cdot s_w$ | $DS$ | $D \max_w s_w$ | **1.54** mean at $W=8$ ($1.00 \le \rho \le W$) |
+| **Dim Split** | $(D/W) \cdot S$ | $DS$ | $(D/W) \cdot S$ | **1.00** (always) |
+
+- **Static vs. dynamic balance:** Whole-list LPT balances stored rows across workers nearly perfectly (`1.105M` rows/worker, static $\rho = 1.0005$), yet **per-query** probed clusters land unevenly on workers, yielding $\rho = 1.540$ mean (`p95 = 1.923`, `max = 2.543`) at $W = 8$. On GCP, the busiest IVF worker averages **19.28 ms** while the lightest takes **6.08 ms**.
+- **Dim Split eliminates stragglers structurally:** Every worker scans the exact same $S$ rows over $D/W = 48$ coordinates, guaranteeing **$\rho = 1.000$ on every single query** (`14.48 ms` mean, `13.50 ms` min).
+
+---
+
+## 3. Network Traffic Scaling Laws
+
+### Theoretical bit-level model (headerless)
+
+With FP32 coordinates/scores (32 bits), minimum document ID width $\lceil\log_2 N\rceil$ bits (24 bits for $N = 8.84\text{M}$), and cluster ID width $\lceil\log_2 C\rceil$ bits (10 bits for $C = 1{,}024$):
+
+- **Doc Split:**
+  $$B_{\mathrm{req}} = 32WD,\qquad b_{\mathrm{reply},1} = k\bigl(\lceil\log_2 N\rceil + 32\bigr),\qquad B_{\mathrm{doc}} = B_{\mathrm{req}} + W\,b_{\mathrm{reply},1}$$
+- **Dist. IVF (Whole-List LPT):** Let $A$ be the active worker count per query. Under uniform ownership,
+  $$\mathbb{E}[A] = W\!\left(1 - \left(1 - \frac{1}{W}\right)^p\right) \quad \bigl(\text{best: } A=1,\; \text{worst: } A=\min(W,p)\bigr).$$
+  For $W=8, p=64$, $\mathbb{E}[A] = 7.9984$ (measured on GCP: **7.9991**).
+  $$B_{\mathrm{req}} = 32AD + p\lceil\log_2 C\rceil,\qquad b_{\mathrm{reply},1} = k\bigl(\lceil\log_2 N\rceil + 32\bigr),\qquad B_{\mathrm{ivf}} = B_{\mathrm{req}} + A\,b_{\mathrm{reply},1}$$
+- **Dim Split ($L = k \cdot o$):**
+  $$B_{\mathrm{req}} = 32D + Wp\lceil\log_2 C\rceil,\qquad b_{\mathrm{reply},1} = L\bigl(\lceil\log_2 N\rceil + 32\bigr),\qquad B_{\mathrm{dim}} = B_{\mathrm{req}} + W\,b_{\mathrm{reply},1}$$
+
+### Measured zero-header wire protocol (`cloud_eval.rs`, bytes/query)
+
+Session metadata (`method`, `workers`, `width`, `probes`, `limit`) is negotiated once in a 44 B handshake. Per query, **zero headers** are sent: coordinates and scores are FP32 (4 B), cluster IDs are `uint16` (2 B), and returned doc positions are `uint32` (4 B, implicit positional IDs).
+
+| Method | Coordinator → Workers (B/query) | Workers → Coordinator (B/query) | Total at $W=8, D=384, p=64$ |
+|---|---:|---:|---:|
+| **Doc Split** | $4WD$ | $8Wk$ | `12,288 + 640 =` **12,928 B** |
+| **Dist. IVF** | $4AD + 2A + 2p$ | $8Ak$ | `12,431 + 640 =` **13,071 B** |
+| **Dim Split ($L=150$)** | $4D + 2Wp$ | $8WL$ | `2,560 + 9,600 =` **12,160 B** |
+| **Dim Split ($L=164$)** | $4D + 2Wp$ | $8WL$ | `2,560 + 10,496 =` **13,056 B** *(IVF byte match)* |
+
+Because worker replies arrive **in parallel** over 8 independent TCP streams, per-worker transfer time scales with $B_{\mathrm{req}}/W + b_{\mathrm{reply},1}$ rather than the summed coordinator ingress until the coordinator NIC saturates. On GCP (`e2-standard-8`, 16 Gbps), `o = 50×` (`34.6 KB` total, `4 KB/worker`) adds only **+0.11 ms** of network RTT (`0.59 ms` vs `0.48 ms` at `15×`).
+
+---
+
+## 4. Memory & Coordinator Merge Complexity
+
+All three methods use **implicit positional IDs** (`0 B` docID storage on workers and `0 B` docID map in coordinator RAM):
+
+| Resource | Doc Split | Dist. IVF (LPT) | Dim Split |
+|---|---:|---:|---:|
+| **Worker vectors** | $4ND/W$ (`1.70 GB`) | $4ND/W$ (`1.70 GB`) | $4ND/W$ (`1.70 GB`) |
+| **Worker extra state** | `0 B` | `0 B` | $4N$ precomputed `half_norms` (`35.4 MB` → `1.74 GB` RSS) |
+| **Coordinator routing** | `0 B` | $4CD$ (`1.57 MB`) | $4CD$ (`1.57 MB`) + $O(D)$ Givens rotation |
+| **Coordinator merge** | Sorted $W$-way heap: $O(W + k \log W)$ (`0.013 ms`) | Sorted $A$-way heap: $O(A + k \log A)$ (`0.017 ms`) | Upper-bound prune + `distance_censored` (`0.31 ms` @15×, `0.79 ms` @50×, `1.40 ms` @100×) |
+
+---
+
+## 5. Candidate Survival Under Worker Failure (No Replication)
+
+Let $m \in \{0, \dots, W\}$ be the number of distinct healthy workers returning a true top-$k$ document, and $h_m$ its empirical fraction. Under a uniformly random loss of $f$ workers with **zero replication**:
+
+$$\mathbb{E}[\mathrm{Coverage@}k \mid f] = 1 - \sum_{m=0}^{W} h_m \frac{\binom{f}{m}}{\binom{W}{m}}.$$
+
+- **Doc Split & Dist. IVF** partition documents (rows), so every document has $m \le 1$, causing linear survival $(1 - f/W)$—losing half the cluster ($f = 4$) destroys **50%** of the corpus.
+- **Dim Split** stores a rotated $D/W$ slice of **every** document on every worker. Any document returned by $m > f$ workers survives **every** possible $f$-worker outage, and the coordinator ignores failed workers in `distance_censored` (conditioning only on live workers).
+
+---
+
+## 6. 9-VM Google Compute Engine Validation (`results/gcp-scaling/` & `results/gcp-round2/`)
+
+Cluster: `1 × e2-standard-8` coordinator + `8 × e2-highmem-2` workers (`us-central1-a`), `N = 8,841,823`, `D = 384`, `C = 1,024`, `nprobe = 64`. Exact parity was verified across all batch sizes and transports (`IVF W=8` `ordered_id_sha256 = e4a56c3c...`, `Dim 15× = 63c5e582...`, `Dim 100× = 6f9092b0...` identical across `B = 1, 8, 32, 64`).
+
+### 6.1 Apples-to-Apples Full 3,490-Query IR Effectiveness (`W = 8`, `@10` & `@1`)
+
+| Method (`W = 8`, 3,490 queries) | Ovl@10 | Ovl@1 | **R@10** | **MRR@10** | **nDCG@10** | **MAP@10** | **R@1** | **MRR@1** | Bytes / q | RAM / W |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Doc Split** *(Exact BF ceiling)* | 100.0% | 100.0% | 56.51% | 30.23% | 36.26% | 29.75% | 18.41% | 18.91% | 12,928 B | 1.70 GB |
+| **Dist. IVF** | 96.13% | 97.59% | 54.34% | 29.31% | 35.05% | 28.83% | 17.97% | 18.48% | 13,071 B | 1.70 GB |
+| **Dim Split (`1×`)** | 70.90% | 84.56% | 51.04% | 28.58% | 33.73% | 28.12% | 18.10% | 18.60% | 3,200 B | 1.74 GB |
+| **Dim Split (`5×`)** | 83.25% | 92.26% | 53.22% | 28.95% | 34.51% | 28.48% | 17.87% | 18.37% | 5,760 B | 1.74 GB |
+| **Dim Split (`10×`)** | 86.46% | 93.58% | 53.42% | 29.02% | 34.62% | 28.56% | 17.86% | 18.34% | 8,960 B | 1.74 GB |
+| **Dim Split (`15×`)** *(equal B)* | 87.86% | 94.47% | 53.64% | 29.07% | 34.70% | 28.60% | 17.88% | 18.37% | 12,160 B | 1.74 GB |
+| **Dim Split (`16.4×`)** *(exact IVF B)* | 88.10% | 94.61% | 53.68% | 29.09% | 34.74% | 28.63% | 17.87% | 18.34% | 13,056 B | 1.74 GB |
+| **Dim Split (`20×`)** | 88.70% | 94.93% | 53.89% | 29.20% | 34.86% | 28.74% | 18.00% | 18.48% | 15,360 B | 1.74 GB |
+| **Dim Split (`30×`)** | 90.00% | 95.50% | 53.83% | 29.21% | 34.86% | 28.74% | 17.93% | 18.42% | 21,760 B | 1.74 GB |
+| **Dim Split (`50×`)** | 91.24% | 95.96% | 54.00% | 29.20% | 34.89% | 28.73% | 17.90% | 18.40% | 34,560 B | 1.74 GB |
+| **Dim Split (`100×`)** | 92.61% | 96.33% | **54.04%** | **29.24%** | **34.93%** | **28.77%** | **17.94%** | **18.45%** | 66,560 B | 1.74 GB |
+
+### 6.2 Strong Scaling (`W = 1 Direct, 1 TCP, 2, 4, 8`, Round 1 `B = 1`)
+
+Speedup is computed against the **coordinator-free `W = 1 Direct`** single-machine baseline (`Doc: 1324.9 ms`, `IVF: 88.26 ms`, `Dim: 89.00 ms`).
+
+| Workers | **Doc Split** *(p50 / p95 ms · speedup)* | **Dist. IVF** *(p50 / p95 ms · speedup · $\rho$)* | **Dim Split `15×`** *(p50 / p95 ms · speedup · $\rho$)* |
+|---|---|---|---|
+| **1 (Direct, no coord)** | `1324.9` / `1925.4` · `1.00×` | `88.26` / `100.31` · `1.00×` · `1.00` | `89.00` / `98.67` · `1.00×` · `1.00` |
+| **1 (TCP, w/ coord)** | `1407.2` / `1501.8` · `0.94×` | `98.44` / `186.47` · `0.90×` · `1.00` | `90.56` / `100.06` · `0.98×` · `1.00` |
+| **2 (TCP)** | `667.7` / `1313.7` · `1.98×` | `49.55` / `73.53` · `1.78×` · `1.11` | `47.89` / `54.71` · `1.86×` · `1.00` |
+| **4 (TCP)** | `360.8` / `645.2` · `3.67×` | `35.53` / `53.25` · `2.48×` · `1.27` | `26.69` / `30.06` · `3.33×` · `1.00` |
+| **8 (TCP)** | `180.9` / `270.4` · **`7.32×`** | `20.15` / `29.31` · `4.38×` · `1.54` | **`16.69` / `21.13`** · **`5.33×`** · **`1.00`** |
+
+- **ABBA drift check (`512q`, Pass B):** `Dim Split 16.4×` achieved **`16.27 ms` p50 / `20.40 ms` p95** vs `Dist. IVF` **`18.80 ms` p50 / `26.47 ms` p95** ([drift.jsonl](results/gcp-scaling/drift.jsonl)).
+
+### 6.3 Dynamic Partial-Quorum / Straggler-Drop (`--quorum 7/8` & `6/8`, Round 2 `B = 1`, 1,000q)
+
+Coordinator merges immediately upon the fastest `Q` replies on each query, dropping the slowest `W - Q` live stragglers ([ivf_quorum.jsonl](results/gcp-round2/ivf_quorum.jsonl), [dim_quorum.jsonl](results/gcp-round2/dim_quorum.jsonl), [doc_quorum.jsonl](results/gcp-round2/doc_quorum.jsonl)):
+
+| Method | Quorum | p50 (ms) | p95 (ms) | **p99 (ms)** | Ovl@10 | **R@10** | **MRR@10** | **nDCG@10** |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Dist. IVF** | 8/8 *(all)* | 18.61 | 25.84 | 30.41 | 96.1% | 54.3% | 29.3% | 35.1% |
+| **Dist. IVF** | 7/8 *(drop 1)* | 16.00 | 20.16 | 22.84 | 80.1% | 46.8% | 26.0% | 30.8% |
+| **Dist. IVF** | 6/8 *(drop 2)* | 14.00 | 16.75 | 18.06 | 63.5% | 37.6% | 20.7% | 24.5% |
+| **Dim Split (`15×`)** | 8/8 *(all)* | 17.29 | 25.85 | 35.14 | 87.9% | 53.6% | 29.1% | 34.7% |
+| **Dim Split (`15×`)** | 7/8 *(drop 1)* | 16.67 | 21.43 | **25.25** `(-28%)` | 83.7% | **54.2%** | **30.0%** | **35.6%** |
+| **Dim Split (`15×`)** | 6/8 *(drop 2)* | **15.65** | **17.15** | **17.83** **`(-49%)`** | 80.0% | **53.4%** | **29.4%** | **34.9%** |
+| **Dim Split (`100×`)** | 8/8 *(all)* | 22.52 | 32.27 | 45.13 | 92.6% | 54.0% | 29.2% | 34.9% |
+| **Dim Split (`100×`)** | 7/8 *(drop 1)* | 19.05 | 22.06 | **23.61** **`(-48%)`** | 86.9% | **53.8%** | **30.0%** | **35.4%** |
+| **Dim Split (`100×`)** | 6/8 *(drop 2)* | 17.87 | 20.00 | **21.39** **`(-53%)`** | 83.0% | **53.4%** | **29.7%** | **35.2%** |
+
+**Straggler–relevance anti-correlation vs. independence:** In whole-list IVF, the slowest worker is positively correlated with holding the most probed clusters (hence the most relevant documents), so dropping the 1 slowest worker (`7/8`) hurts **worse than random failure** (`80.1%` vs `85.2%` Ovl@10; `6/8` drops to `63.5%` vs `73.3%`). In Dim Split, every worker scans identical rows, so stragglers are pure transient cloud jitter uncorrelated with relevance—cutting p99 by **48–53%** with negligible loss in `R@10` / `MRR@10`.
+
+### 6.4 Full 3,490-Query Worker Failure Sweep (`W = 8`, Zero Replication)
+
+Identical dropped worker indices `0..f-1` across all 3,490 queries ([doc_fault_full.jsonl](results/gcp-round2/doc_fault_full.jsonl), [ivf_fault_full.jsonl](results/gcp-round2/ivf_fault_full.jsonl), [dim_fault_full.jsonl](results/gcp-round2/dim_fault_full.jsonl)):
+
+| Failed ($f$) | Alive | **Doc Split** *(Ovl10 / R@10 / MRR@10)* | **Dist. IVF** *(Ovl10 / R@10 / MRR@10)* | **Dim `15×`** *(Ovl10 / R@10 / MRR@10)* | **Dim `100×`** *(Ovl10 / R@10 / MRR@10)* |
+|---:|---:|---:|---:|---:|---:|
+| **0** | 8/8 | 100.0 / 56.5 / 30.2% | 96.1 / 54.3 / 29.3% | 87.9 / 53.6 / 29.1% | 92.6 / 54.0 / 29.2% |
+| **1** | 7/8 | 87.2 / 50.6 / 27.5% | 85.2 / 48.3 / 26.3% | 83.7 / 53.1 / 28.8% | **86.9 / 53.7 / 29.0%** |
+| **2** | 6/8 | 74.2 / 44.5 / 24.5% | 73.3 / 42.5 / 23.2% | 80.6 / 53.0 / 28.6% | **83.3 / 53.2 / 28.9%** |
+| **4** *(50%)* | 4/8 | 48.7 / 29.1 / 16.6% | 49.4 / 30.0 / 16.9% | 72.9 / 51.7 / 27.7% | **75.4 / 52.4 / 27.9%** |
+| **6** | 2/8 | 23.4 / 15.4 / 9.0% | 24.8 / 15.1 / 9.0% | 60.1 / 47.8 / 25.6% | **62.0 / 48.4 / 25.7%** |
+| **7** *(1 left)* | 1/8 | 12.9 / 9.1 / 5.2% | 12.7 / 8.3 / 5.1% | **43.8 / 40.6 / 21.4%** | **43.8 / 40.6 / 21.4%** |
+
+### 6.5 Batch Query Ablation (`B = 1, 8, 32, 64`, `W = 8`, 3,490q)
+
+Cluster-grouped / cache-blocked batch kernels over a single TCP round-trip per batch ([doc_batch.jsonl](results/gcp-round2/doc_batch.jsonl), [ivf_batch.jsonl](results/gcp-round2/ivf_batch.jsonl), [dim_batch.jsonl](results/gcp-round2/dim_batch.jsonl)):
+
+| Batch ($B$) | **Doc Split** *(QPS · ms/q)* | **Dist. IVF** *(QPS · ms/q · $\rho$)* | **Dim `15×`** *(QPS · ms/q · $\rho$)* | **Dim `100×`** *(QPS · ms/q · $\rho$)* |
+|---:|---:|---:|---:|---:|
+| **1** *(online)* | `4.2` · `236.5 ms` | `52.0` · `18.61 ms` · `1.54` | **`54.6`** · **`17.29 ms`** · `1.00` | `42.2` · `22.52 ms` · `1.00` |
+| **8** | `10.4` · `95.0 ms` | `82.5` · `11.89 ms` · `1.19` | `52.8` · `18.08 ms` · `1.00` | `48.1` · `20.03 ms` · `1.00` |
+| **32** | `11.0` · `90.1 ms` | `117.1` · `8.40 ms` · `1.10` | `64.8` · `15.36 ms` · `1.00` | `54.9` · `16.61 ms` · `1.00` |
+| **64** *(offline)* | `11.3` · `88.1 ms` | **`142.9`** · **`6.88 ms`** · **`1.08`** | `71.1` · `13.69 ms` · `1.00` | `63.6` · `15.68 ms` · `1.00` |
+
+Batching highlights a crisp regime boundary: for **interactive single-query serving (`B = 1`)**, Dim Split wins on latency, p99 tail, and fault resilience; for **high-latency offline batch processing (`B = 32–64`, `439 ms` batch wall time)**, batching averages out IVF's per-query imbalance (`ρ: 1.54 → 1.08`) and lets workers reuse hot clusters in cache, giving Dist. IVF **2.0×** higher batch throughput (`142.9` vs `71.1 QPS`), while still remaining vulnerable to node failure.
+
+---
+
+## 7. Reproducing the Zero-Header Cloud Engine
+
+```bash
+# 1. Pack the frozen spherical IVF index into one list-ordered binary corpus
+cargo build --release --locked
+target/release/distrag dim-study cloud-pack artifacts/spherical-packed
+
+# 2. Launch workers (example: Dim Split W=8 on worker rank 0..7)
+target/release/distrag dim-study cloud-worker \
+  artifacts/spherical-packed dim 8 0 0.0.0.0:9001
+
+# 3. Run benchmark from coordinator (supports --batch B, --quorum Q, --drop 0,1,2,3, --profile, --net-probe)
+target/release/distrag dim-study cloud-bench \
+  artifacts/spherical-packed dim 8 --probes 64 --limit 150 --batch 1 --quorum 7 --queries 3490 \
+  10.83.0.11:9001 10.83.0.12:9001 ... 10.83.0.18:9001
+```
+results/gcp-round2:
+dim_batch.jsonl
+dim_fault_full.jsonl
+dim_full.jsonl
+dim_osweep_full.jsonl
+dim_quorum.jsonl
+doc_batch.jsonl
+doc_fault_full.jsonl
+doc_quorum.jsonl
+ivf_batch.jsonl
+ivf_fault_full.jsonl
+ivf_quorum.jsonl
+
+results/gcp-scaling:
+dim.jsonl
+dim_fault.jsonl
+dim_osweep.jsonl
+doc.jsonl
+doc_fault.jsonl
+drift.jsonl
+ivf.jsonl
+ivf_fault.jsonl
+## results/gcp-round2/dim_batch.jsonl
+{"batch":8,"batch_ms":{"max":323.990459,"mean":151.30702666361557,"min":40.347359,"p50":144.51445700000002,"p95":191.37803300000002,"p99":309.788892},"breakdown":{"net_rtt_max_ms":{"max":0.5259629999999973,"mean":0.16236615818077807,"min":0.11469400000000007,"p50":0.1584507499999983,"p95":0.21447537499999925,"p99":0.23707674999999995},"net_rtt_mean_ms":{"max":0.3652616875000003,"mean":0.12203752971252861,"min":0.09687751562500013,"p50":0.1198911093750008,"p95":0.1467113750000002,"p99":0.15581612500000097},"worker_scan_max_ms":{"max":39.91227175,"mean":18.356344837528603,"min":15.39566525,"p50":17.482868875,"p95":23.3006765,"p99":38.07673675},"worker_scan_mean_ms":{"max":20.042589765624996,"mean":16.43968808288044,"min":14.8652364375,"p50":16.370313921875,"p95":17.384936640625,"p99":19.321218656249997},"worker_scan_min_ms":{"max":16.54857375,"mean":15.511612852974832,"min":14.242894,"p50":15.552936625,"p95":16.135182625,"p99":16.370282625}},"bytes":{"max_1w_mean":1520.2517162471395,"recv_mean":9600.0,"sent_mean":2562.013729977117,"total_mean":12162.013729977116},"dim_merge":{"certified_pct":21.46131805157593,"certified_queries":749,"estimated_after_prune":{"max":1196.0,"mean":625.7914040114613,"min":0.0,"p50":855.0,"p95":1142.0,"p99":1173.0},"unique_u":{"max":1196.0,"mean":866.1816618911175,"min":218.0,"p50":906.0,"p95":1144.0,"p99":1173.0}},"dropped":[],"limit":150,"load":{"active_histogram":[0,0,0,0,0,0,0,0,437],"active_workers":{"max":8.0,"mean":8.0,"min":8.0,"p50":8.0,"p95
+## results/gcp-round2/dim_fault_full.jsonl
+{"batch":32,"batch_ms":{"max":493.463253,"mean":461.20812854545466,"min":36.933528,"p50":463.67103199999997,"p95":479.67593400000004,"p99":491.73889399999996},"bytes":{"max_1w_mean":1520.0710227272727,"recv_mean":8400.0,"sent_mean":2240.497159090909,"total_mean":10640.497159090908},"dim_merge":{"certified_pct":23.43839541547278,"certified_queries":818,"estimated_after_prune":{"max":1047.0,"mean":540.0719197707737,"min":0.0,"p50":759.0,"p95":1003.0,"p99":1030.0},"unique_u":{"max":1047.0,"mean":774.7255014326647,"min":213.0,"p50":811.0,"p95":1005.0,"p99":1030.0}},"dropped":[0],"limit":150,"load":{"active_histogram":[0,0,0,0,0,0,0,110,0],"active_workers":{"max":7.0,"mean":7.0,"min":7.0,"p50":7.0,"p95":7.0,"p99":7.0},"busiest_worker":{"max":569399.375,"mean":556945.8167613636,"min":540990.5,"p50":557305.53125,"p95":564397.09375,"p99":566870.59375},"rho":{"max":1.0,"mean":1.0,"min":1.0,"p50":1.0,"p95":1.0,"p99":1.0},"scanned_mean":556945.8167613636,"shard_rows":[8841823,8841823,8841823,8841823,8841823,8841823,8841823,8841823],"worker_calls":[0,110,110,110,110,110,110,110],"worker_rows_total":[0,1944219560,1944219560,1944219560,1944219560,1944219560,1944219560,1944219560]},"memory":{"coordinator_rss_bytes":168312832,"worker_rss_bytes":[0,1734795264,1736409088,1735028736,1734975488,1735438336,1735036928,1735086080],"worker_rss_mean_bytes":1735252845.7142856},"merge_ms":{"max":0.2499735625,"mean":0.18282663238636365,"min":0.1439706875,"p50":0.18015696875,"p95":0.22406790625,"p99":0.2
+## results/gcp-round2/dim_full.jsonl
+{"batch":1,"breakdown":{"net_rtt_max_ms":{"max":4.268041000000004,"mean":0.7990893255014332,"min":0.5503279999999986,"p50":0.7738569999999996,"p95":1.0003100000000025,"p99":1.304074},"net_rtt_mean_ms":{"max":1.0551598750000004,"mean":0.644623943946991,"min":0.4707133749999999,"p50":0.6397871250000002,"p95":0.730891875,"p99":0.7956903749999984},"worker_scan_max_ms":{"max":43.107344,"mean":16.654684573925504,"min":12.322306,"p50":15.673567,"p95":24.124946,"p99":33.270313},"worker_scan_mean_ms":{"max":18.909928,"mean":14.209868941977115,"min":11.8063675,"p50":14.140181625,"p95":15.853816625,"p99":16.81969175},"worker_scan_min_ms":{"max":15.9304,"mean":13.21758490401152,"min":10.769653,"p50":13.205364,"p95":14.475087,"p99":15.056219}},"bytes":{"max_1w_mean":1520.0,"recv_mean":9600.0,"sent_mean":2560.0,"total_mean":12160.0},"dim_merge":{"certified_pct":21.46131805157593,"certified_queries":749,"estimated_after_prune":{"max":1196.0,"mean":625.7914040114613,"min":0.0,"p50":855.0,"p95":1142.0,"p99":1173.0},"unique_u":{"max":1196.0,"mean":866.1816618911175,"min":218.0,"p50":906.0,"p95":1144.0,"p99":1173.0}},"dropped":[],"limit":150,"load":{"active_histogram":[0,0,0,0,0,0,0,0,3490],"active_workers":{"max":8.0,"mean":8.0,"min":8.0,"p50":8.0,"p95":8.0,"p99":8.0},"busiest_worker":{"max":671952.0,"mean":557082.9684813754,"min":451524.0,"p50":556485.0,"p95":608215.0,"p99":635567.0},"rho":{"max":1.0,"mean":1.0,"min":1.0,"p50":1.0,"p95":1.0,"p99":1.0},"scanned_mean":557082.9684813754,"shard_r
+## results/gcp-round2/dim_osweep_full.jsonl
+{"batch":32,"batch_ms":{"max":868.615483,"mean":514.1665132454547,"min":36.397328,"p50":489.191018,"p95":727.027299,"p99":844.53628},"bytes":{"max_1w_mean":400.07102272727275,"recv_mean":640.0,"sent_mean":2560.568181818182,"total_mean":3200.568181818182},"dim_merge":{"certified_pct":0.0,"certified_queries":0,"estimated_after_prune":{"max":80.0,"mean":47.211461318051576,"min":4.0,"p50":47.0,"p95":75.0,"p99":79.0},"unique_u":{"max":80.0,"mean":48.33094555873925,"min":11.0,"p50":48.0,"p95":75.0,"p99":79.0}},"dropped":[],"limit":10,"load":{"active_histogram":[0,0,0,0,0,0,0,0,110],"active_workers":{"max":8.0,"mean":8.0,"min":8.0,"p50":8.0,"p95":8.0,"p99":8.0},"busiest_worker":{"max":569399.375,"mean":556945.8167613636,"min":540990.5,"p50":557305.53125,"p95":564397.09375,"p99":566870.59375},"rho":{"max":1.0,"mean":1.0,"min":1.0,"p50":1.0,"p95":1.0,"p99":1.0},"scanned_mean":556945.8167613636,"shard_rows":[8841823,8841823,8841823,8841823,8841823,8841823,8841823,8841823],"worker_calls":[110,110,110,110,110,110,110,110],"worker_rows_total":[1944219560,1944219560,1944219560,1944219560,1944219560,1944219560,1944219560,1944219560]},"memory":{"coordinator_rss_bytes":170635264,"worker_rss_bytes":[1735340032,1735184384,1736740864,1735368704,1735409664,1735483392,1735348224,1735426048],"worker_rss_mean_bytes":1735537664.0},"merge_ms":{"max":0.047012781249999996,"mean":0.02729729034090908,"min":0.01867,"p50":0.0258859375,"p95":0.0405675,"p99":0.04457059375},"method":"dim","oversampling":1.0,"p
+## results/gcp-round2/dim_quorum.jsonl
+{"batch":1,"breakdown":{"net_rtt_max_ms":{"max":1.6849319999999999,"mean":0.8110679390000003,"min":0.5993690000000012,"p50":0.7925529999999998,"p95":0.9791950000000007,"p99":1.1887109999999979},"net_rtt_mean_ms":{"max":0.9407374285714286,"mean":0.6671518424285723,"min":0.5456497142857142,"p50":0.6629124285714286,"p95":0.7546305714285718,"p99":0.8042114285714289},"worker_scan_max_ms":{"max":26.575793,"mean":15.652639741999987,"min":12.246186,"p50":15.165891,"p95":19.895821,"p99":23.503523},"worker_scan_mean_ms":{"max":17.94586914285714,"mean":14.150306349428558,"min":11.830687571428571,"p50":14.119666714285712,"p95":15.71212857142857,"p99":16.529828285714284},"worker_scan_min_ms":{"max":16.0811,"mean":13.420743556000017,"min":11.309927,"p50":13.396103,"p95":14.687778,"p99":15.30112}},"bytes":{"max_1w_mean":1520.0,"recv_mean":8400.0,"sent_mean":2240.0,"total_mean":10640.0},"dim_merge":{"certified_pct":21.4,"certified_queries":214,"estimated_after_prune":{"max":1047.0,"mean":548.794,"min":0.0,"p50":765.0,"p95":1006.0,"p99":1033.0},"unique_u":{"max":1047.0,"mean":776.103,"min":218.0,"p50":813.0,"p95":1007.0,"p99":1033.0}},"dropped":[],"limit":150,"load":{"active_histogram":[0,0,0,0,0,0,0,1000,0],"active_workers":{"max":7.0,"mean":7.0,"min":7.0,"p50":7.0,"p95":7.0,"p99":7.0},"busiest_worker":{"max":660777.0,"mean":556544.342,"min":468662.0,"p50":556215.0,"p95":606026.0,"p99":630424.0},"rho":{"max":1.0,"mean":1.0,"min":1.0,"p50":1.0,"p95":1.0,"p99":1.0},"scanned_mean":556544.342,"s
+## results/gcp-round2/doc_batch.jsonl
+{"batch":1,"breakdown":{"net_rtt_max_ms":{"max":2.8544320000000027,"mean":0.8522740507812511,"min":0.6514099999999985,"p50":0.8134099999999762,"p95":1.1065510000000245,"p99":1.8122089999999957},"net_rtt_mean_ms":{"max":0.9362174999999944,"mean":0.6858138867187493,"min":0.6033561250000012,"p50":0.6848043749999988,"p95":0.744627624999989,"p99":0.809130500000002},"worker_scan_max_ms":{"max":306.840507,"mean":237.60431470703122,"min":186.462829,"p50":235.183971,"p95":279.217556,"p99":292.679754},"worker_scan_mean_ms":{"max":189.067226625,"mean":173.79952068115233,"min":164.184322,"p50":172.8492365,"p95":183.40225787499998,"p99":186.68152425},"worker_scan_min_ms":{"max":156.423467,"mean":148.36124296093757,"min":142.400978,"p50":148.069502,"p95":153.295092,"p99":155.18137}},"bytes":{"max_1w_mean":1616.0,"recv_mean":640.0,"sent_mean":12288.0,"total_mean":12928.0},"dropped":[],"limit":10,"load":{"active_histogram":[0,0,0,0,0,0,0,0,256],"active_workers":{"max":8.0,"mean":8.0,"min":8.0,"p50":8.0,"p95":8.0,"p99":8.0},"busiest_worker":{"max":1105228.0,"mean":1105228.0,"min":1105228.0,"p50":1105228.0,"p95":1105228.0,"p99":1105228.0},"rho":{"max":1.0000001130988485,"mean":1.0000001130988492,"min":1.0000001130988485,"p50":1.0000001130988485,"p95":1.0000001130988485,"p99":1.0000001130988485},"scanned_mean":8841823.0,"shard_rows":[1105228,1105228,1105228,1105228,1105228,1105228,1105228,1105227],"worker_calls":[256,256,256,256,256,256,256,256],"worker_rows_total":[282938368,282938368,28293836
+## results/gcp-round2/doc_fault_full.jsonl
+{"batch":64,"batch_ms":{"max":6281.981312,"mean":5354.781092236363,"min":2878.460665,"p50":5337.941419,"p95":5835.828044999999,"p99":6281.981312},"bytes":{"max_1w_mean":1616.0317513368984,"recv_mean":560.0,"sent_mean":10752.222259358288,"total_mean":11312.222259358288},"dropped":[0],"limit":10,"load":{"active_histogram":[0,0,0,0,0,0,0,55,0],"active_workers":{"max":7.0,"mean":7.0,"min":7.0,"p50":7.0,"p95":7.0,"p99":7.0},"busiest_worker":{"max":1105228.0,"mean":1105228.0,"min":1105228.0,"p50":1105228.0,"p95":1105228.0,"p99":1105228.0},"rho":{"max":1.000000129255829,"mean":1.0000001292558294,"min":1.000000129255829,"p50":1.000000129255829,"p95":1.000000129255829,"p99":1.000000129255829},"scanned_mean":7736595.0,"shard_rows":[1105228,1105228,1105228,1105228,1105228,1105228,1105228,1105227],"worker_calls":[0,55,55,55,55,55,55,55],"worker_rows_total":[0,3857245720,3857245720,3857245720,3857245720,3857245720,3857245720,3857242230]},"memory":{"coordinator_rss_bytes":167682048,"worker_rss_bytes":[0,1699430400,1699471360,1699463168,1699454976,1699475456,1699454976,1699323904],"worker_rss_mean_bytes":1699439177.142857},"merge_ms":{"max":0.012207671875000001,"mean":0.0054466390207219256,"min":0.00343578125,"p50":0.0050203125000000005,"p95":0.00982984375,"p99":0.012207671875000001},"method":"doc","oversampling":1.0,"pass":0,"probes":0,"profile":"clean","quality":{"coverage":0.8716332378223496,"map_at_1":0.17363896848137536,"map_at_10":0.26980962235260314,"mrr_at_1":0.17363896848137536,"mr
+## results/gcp-round2/doc_quorum.jsonl
+{"batch":1,"breakdown":{"net_rtt_max_ms":{"max":1.0258409999999856,"mean":0.8129554062500013,"min":0.6565600000000131,"p50":0.8048310000000072,"p95":0.9276940000000025,"p99":0.9830670000000055},"net_rtt_mean_ms":{"max":0.7850994285714299,"mean":0.6860715658482144,"min":0.5796351428571346,"p50":0.6821842857142875,"p95":0.7588254285714372,"p99":0.7654734285714296},"worker_scan_max_ms":{"max":223.506534,"mean":193.55011853906254,"min":177.646092,"p50":192.697943,"p95":212.066164,"p99":221.590204},"worker_scan_mean_ms":{"max":179.83823842857143,"mean":174.3950598984375,"min":171.25452485714283,"p50":174.15523642857144,"p95":177.58727242857145,"p99":179.548893},"worker_scan_min_ms":{"max":168.847553,"mean":162.10937439843755,"min":158.127727,"p50":161.828506,"p95":165.706488,"p99":167.501441}},"bytes":{"max_1w_mean":1616.0,"recv_mean":560.0,"sent_mean":10752.0,"total_mean":11312.0},"dropped":[],"limit":10,"load":{"active_histogram":[0,0,0,0,0,0,0,128,0],"active_workers":{"max":7.0,"mean":7.0,"min":7.0,"p50":7.0,"p95":7.0,"p99":7.0},"busiest_worker":{"max":1105228.0,"mean":1105228.0,"min":1105228.0,"p50":1105228.0,"p95":1105228.0,"p99":1105228.0},"rho":{"max":1.000000129255829,"mean":1.0000001292558267,"min":1.000000129255829,"p50":1.000000129255829,"p95":1.000000129255829,"p99":1.000000129255829},"scanned_mean":7736595.0,"shard_rows":[1105228,1105228,1105228,1105228,1105228,1105228,1105228,1105227],"worker_calls":[103,128,128,128,128,25,128,128],"worker_rows_total":[113838484,1414
+## results/gcp-round2/ivf_batch.jsonl
+{"batch":1,"breakdown":{"net_rtt_max_ms":{"max":10.435120999999999,"mean":0.9946722461318034,"min":0.596133,"p50":0.9316170000000001,"p95":1.444043999999998,"p99":1.8077060000000014},"net_rtt_mean_ms":{"max":2.096281125000001,"mean":0.7539057042928775,"min":0.504400125,"p50":0.7306681250000001,"p95":0.9898959999999996,"p99":1.157965},"worker_scan_max_ms":{"max":44.55942,"mean":17.69668146848137,"min":11.202233,"p50":17.026564,"p95":24.389652,"p99":28.938762},"worker_scan_mean_ms":{"max":15.61292275,"mean":11.148310384803558,"min":9.131140625,"p50":11.089082000000001,"p95":12.448195250000001,"p99":13.287627},"worker_scan_min_ms":{"max":11.217018,"mean":5.803036318624632,"min":0.487301,"p50":5.897179,"p95":8.168706,"p99":9.156756}},"bytes":{"max_1w_mean":1641.884240687679,"recv_mean":639.9312320916905,"sent_mean":12430.677936962751,"total_mean":13070.609169054442},"dropped":[],"limit":10,"load":{"active_histogram":[0,0,0,0,0,0,0,3,3487],"active_workers":{"max":8.0,"mean":7.999140401146132,"min":7.0,"p50":8.0,"p95":8.0,"p99":8.0},"busiest_worker":{"max":199818.0,"mean":107367.17478510029,"min":71434.0,"p50":105072.0,"p95":137221.0,"p99":156521.0},"rho":{"max":2.5428864309541206,"mean":1.5404508946671704,"min":1.1140912644336962,"p50":1.5088755672048864,"p95":1.9227478190360014,"p99":2.1642921405383486},"scanned_mean":557082.9684813754,"shard_rows":[1104885,1105353,1105265,1104401,1105016,1105734,1105587,1105582],"worker_calls":[3490,3490,3489,3490,3490,3490,3488,3490],"worker_ro
+## results/gcp-round2/ivf_fault_full.jsonl
+{"batch":32,"batch_ms":{"max":303.801024,"mean":250.8504622909091,"min":29.035006,"p50":249.620375,"p95":283.09461200000004,"p99":299.433127},"bytes":{"max_1w_mean":1635.340909090909,"recv_mean":560.0,"sent_mean":10877.423295454546,"total_mean":11437.423295454546},"dropped":[0],"limit":10,"load":{"active_histogram":[0,0,0,0,0,0,0,110,0],"active_workers":{"max":7.0,"mean":7.0,"min":7.0,"p50":7.0,"p95":7.0,"p99":7.0},"busiest_worker":{"max":84953.5,"mean":75484.58494318182,"min":70975.65625,"p50":75284.46875,"p95":79424.9375,"p99":83285.84375},"rho":{"max":1.2524552081161398,"mean":1.0921463712253499,"min":1.0334450816175194,"p50":1.0888851205363572,"p95":1.1470461356669854,"p99":1.1821885599228181},"scanned_mean":483828.20454545453,"shard_rows":[1104885,1105353,1105265,1104401,1105016,1105734,1105587,1105582],"worker_calls":[0,110,110,110,110,110,110,110],"worker_rows_total":[0,237949936,235928817,242026298,238797802,239488554,238975450,255664213]},"memory":{"coordinator_rss_bytes":167444480,"worker_rss_bytes":[0,1699872768,1699770368,1698443264,1699405824,1700421632,1700196352,1700143104],"worker_rss_mean_bytes":1699750473.142857},"merge_ms":{"max":0.01110746875,"mean":0.006170720170454544,"min":0.0038534375000000005,"p50":0.0058375,"p95":0.00846621875,"p99":0.01095934375},"method":"ivf","oversampling":1.0,"pass":0,"probes":64,"profile":"clean","quality":{"coverage":0.8520343839541548,"map_at_1":0.1673352435530086,"map_at_10":0.25862170449204913,"mrr_at_1":0.1673352435530086,
+## results/gcp-round2/ivf_quorum.jsonl
+{"batch":1,"breakdown":{"net_rtt_max_ms":{"max":4.318833999999999,"mean":0.8293921190000001,"min":0.608137000000001,"p50":0.8055479999999999,"p95":1.0187469999999994,"p99":1.2963830000000005},"net_rtt_mean_ms":{"max":1.224883,"mean":0.6842588337142861,"min":0.514029285714286,"p50":0.6795035714285719,"p95":0.7792734285714289,"p99":0.8455528571428571},"worker_scan_max_ms":{"max":30.93478,"mean":14.985383130999995,"min":10.286891,"p50":14.718484,"p95":18.775592,"p99":21.496159},"worker_scan_mean_ms":{"max":15.20157,"mean":10.397566654857131,"min":8.348231857142856,"p50":10.38576957142857,"p95":11.657245714285713,"p99":12.335015428571428},"worker_scan_min_ms":{"max":11.510108,"mean":5.866684119,"min":1.402186,"p50":5.894265,"p95":8.298714,"p99":9.065673}},"bytes":{"max_1w_mean":1639.42,"recv_mean":560.0,"sent_mean":10871.538,"total_mean":11431.538},"dropped":[],"limit":10,"load":{"active_histogram":[0,0,0,0,0,0,0,1000,0],"active_workers":{"max":7.0,"mean":7.0,"min":7.0,"p50":7.0,"p95":7.0,"p99":7.0},"busiest_worker":{"max":153460.0,"mean":93917.724,"min":67209.0,"p50":92116.0,"p95":115954.0,"p99":133007.0},"rho":{"max":2.189024514498808,"mean":1.4443738160314896,"min":1.0772053846732346,"p50":1.4229009124647711,"p95":1.7625576104077942,"p99":1.9142492450904245},"scanned_mean":455240.193,"shard_rows":[1104885,1105353,1105265,1104401,1105016,1105734,1105587,1105582],"worker_calls":[614,980,911,874,905,898,908,910],"worker_rows_total":[37139570,65999809,57703017,56103675,59029533,58
