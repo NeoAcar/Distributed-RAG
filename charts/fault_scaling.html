@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #ffffff;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --card: #f8fafc;
+      --card-border: #e2e8f0;
+      --border: #cbd5e1;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --chart-1: #dc2626;
+      --chart-2: #2563eb;
+      --chart-3: #d97706;
+      --chart-4: #059669;
+      --warning: #d97706;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --card: #111827;
+        --card-border: #1e293b;
+        --border: #334155;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --chart-1: #f87171;
+        --chart-2: #60a5fa;
+        --chart-3: #fbbf24;
+        --chart-4: #34d399;
+        --warning: #fbbf24;
+      }
+    }
+    html, body {
+      background: var(--background);
+      color: var(--foreground);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    body {
+      max-width: 980px;
+      margin: 24px auto;
+      padding: 0 20px;
+    }
+  </style>
+</head>
+<body class="text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-2 space-y-2.5 min-w-0">
+    <!-- Single compact control row -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)] text-xs">
+      <div class="flex items-center gap-1 flex-wrap">
+        <span class="text-[var(--muted-foreground)] mr-1">Görünüm:</span>
+        <button data-mode="f" class="mode-btn px-2 py-1 rounded border border-[var(--card-border)] transition-colors">Çöken (f)</button>
+        <button data-mode="r" class="mode-btn px-2 py-1 rounded border border-[var(--card-border)] transition-colors">Olasılık (r)</button>
+        <button data-mode="hm" class="mode-btn px-2 py-1 rounded border border-[var(--card-border)] transition-colors">Dağılım (h_m)</button>
+      </div>
+      <div class="flex items-center gap-1 flex-wrap">
+        <span class="text-[var(--muted-foreground)] mr-1">Dim o:</span>
+        <button data-o="1" class="o-btn px-2 py-1 rounded border border-[var(--card-border)] font-mono transition-colors">1×</button>
+        <button data-o="5" class="o-btn px-2 py-1 rounded border border-[var(--card-border)] font-mono transition-colors">5×</button>
+        <button data-o="10" class="o-btn px-2 py-1 rounded border border-[var(--card-border)] font-mono transition-colors">10×</button>
+        <button data-o="15" class="o-btn px-2 py-1 rounded border border-[var(--card-border)] font-mono transition-colors">15×</button>
+      </div>
+    </div>
+
+    <!-- Legend -->
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+      <div id="legend-items" class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--chart-1)"></span>Doc Split</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--chart-2)"></span>Distributed IVF</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--chart-4)"></span>Dim Split (replikasız)</span>
+      </div>
+      <span id="fixed-params" class="font-mono text-[var(--muted-foreground)] tabular-nums"></span>
+    </div>
+
+    <!-- Canvas chart -->
+    <div id="chart-wrap" class="w-full relative select-none" style="height: 270px;">
+      <canvas id="chart" class="w-full h-full block cursor-crosshair"></canvas>
+    </div>
+
+    <!-- Readout bar -->
+    <div id="readout" class="pt-1.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs font-mono tabular-nums"></div>
+  </div>
+
+  <script>
+    // Exact measured MS MARCO counts (3,490 queries x top-10 = 34,900 pairs, W=8, spherical IVF K=1024, nprobe=64)
+    const TOTAL_PAIRS = 34900;
+    const W = 8;
+    const IVF_COV0 = 0.9613;
+
+    const HM_COUNTS = {
+      1:  [3997, 4781, 5312, 4868, 3966, 3144, 2575, 2350, 3907],
+      5:  [1748, 1143, 1884, 2353, 2815, 3356, 4007, 5144, 12450],
+      10: [1500,  580, 1150, 1669, 2112, 2696, 3674, 5112, 16407],
+      15: [1439,  383,  815, 1313, 1791, 2350, 3384, 4964, 18461],
+    };
+
+    // Exact worst-subset dataset-wide mean at o=15 from all 256 subsets
+    const WORST_O15 = [95.88, 95.72, 95.47, 95.06, 94.37, 93.02, 89.95, 80.75, 0.00];
+
+    let state = { mode: 'f', o: 15, hoverIdx: null };
+
+    function nCr(n, r) {
+      if (r < 0 || r > n) return 0;
+      if (r === 0 || r === n) return 1;
+      let res = 1;
+      for (let i = 1; i <= Math.min(r, n - r); i++) res = (res * (n - i + 1)) / i;
+      return res;
+    }
+
+    function dimCovF(o, f) {
+      const counts = HM_COUNTS[o];
+      let lost = 0;
+      for (let m = 0; m <= W; m++) {
+        if (m <= f) lost += (counts[m] / TOTAL_PAIRS) * (nCr(f, m) / nCr(W, m));
+      }
+      return (1 - lost) * 100;
+    }
+
+    function dimCovR(o, r) {
+      const counts = HM_COUNTS[o];
+      let lost = 0;
+      for (let m = 0; m <= W; m++) {
+        lost += (counts[m] / TOTAL_PAIRS) * Math.pow(r, m);
+      }
+      return (1 - lost) * 100;
+    }
+
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    function updateButtons() {
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        const active = btn.dataset.mode === state.mode;
+        btn.style.background = active ? 'var(--primary)' : 'transparent';
+        btn.style.color = active ? 'var(--primary-foreground)' : 'var(--foreground)';
+        btn.style.borderColor = active ? 'var(--primary)' : 'var(--card-border)';
+      });
+      document.querySelectorAll('.o-btn').forEach(btn => {
+        const active = Number(btn.dataset.o) === state.o;
+        btn.style.background = active ? 'var(--primary)' : 'transparent';
+        btn.style.color = active ? 'var(--primary-foreground)' : 'var(--foreground)';
+        btn.style.borderColor = active ? 'var(--primary)' : 'var(--card-border)';
+      });
+      document.getElementById('fixed-params').textContent = `W=8 · L=${state.o * 10} · 3.490 sorgu (gerçek ölçüm)`;
+    }
+
+    const canvas = document.getElementById('chart');
+    const wrap = document.getElementById('chart-wrap');
+    let geom = { left: 52, right: 16, top: 14, bottom: 38, pw: 500, ph: 218 };
+
+    function draw() {
+      const rect = wrap.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const Wpx = Math.max(260, Math.floor(rect.width));
+      const Hpx = Math.floor(rect.height);
+      canvas.width = Wpx * dpr;
+      canvas.height = Hpx * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const pad = { left: 54, right: 16, top: 14, bottom: 38 };
+      const pw = Wpx - pad.left - pad.right;
+      const ph = Hpx - pad.top - pad.bottom;
+      geom = { ...pad, pw, ph, Wpx, Hpx };
+
+      const fg = cssVar('--foreground');
+      const muted = cssVar('--muted-foreground');
+      const border = cssVar('--card-border');
+      const cDoc = cssVar('--chart-1');
+      const cIvf = cssVar('--chart-2');
+      const cDim = cssVar('--chart-4');
+      const cWarn = cssVar('--warning') || cssVar('--chart-3');
+
+      ctx.clearRect(0, 0, Wpx, Hpx);
+      ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
+
+      if (state.mode === 'hm') {
+        // Bar chart of h_m (m = 0..8)
+        const counts = HM_COUNTS[state.o];
+        const pcts = counts.map(c => (c / TOTAL_PAIRS) * 100);
+        const maxPct = Math.ceil(Math.max(...pcts) / 10) * 10;
+        const yToPx = y => pad.top + ph - (y / maxPct) * ph;
+
+        for (let i = 0; i <= 4; i++) {
+          const v = (maxPct * i) / 4;
+          const y = yToPx(v);
+          ctx.strokeStyle = border;
+          ctx.setLineDash(i === 0 ? [] : [2, 3]);
+          ctx.beginPath();
+          ctx.moveTo(pad.left, y);
+          ctx.lineTo(pad.left + pw, y);
+          ctx.stroke();
+          ctx.fillStyle = muted;
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(Math.round(v) + '%', pad.left - 8, y);
+        }
+        ctx.setLineDash([]);
+
+        const slotW = pw / 9;
+        const barW = Math.max(12, Math.min(44, slotW * 0.62));
+        const activeM = state.hoverIdx !== null ? state.hoverIdx : 1;
+
+        for (let m = 0; m <= 8; m++) {
+          const cx = pad.left + slotW * (m + 0.5);
+          const h = (pcts[m] / maxPct) * ph;
+          const y = pad.top + ph - h;
+
+          // Color coding: m=0 missed (muted), m=1 single-failure risk (warning/ivf), m>=2 fault-tolerant (dim)
+          ctx.fillStyle = m === 0 ? muted : m === 1 ? cWarn : cDim;
+          ctx.globalAlpha = m === activeM ? 1.0 : 0.72;
+          ctx.fillRect(cx - barW / 2, y, barW, h);
+          ctx.globalAlpha = 1;
+
+          // Bar top pct label
+          ctx.fillStyle = m === activeM ? fg : muted;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(pcts[m].toFixed(1) + '%', cx, y - 3);
+
+          // X label
+          ctx.fillStyle = m === activeM ? fg : muted;
+          ctx.textBaseline = 'top';
+          ctx.fillText(String(m), cx, pad.top + ph + 6);
+        }
+
+        ctx.fillStyle = muted;
+        ctx.font = '12px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText('Aynı gerçek top-10 dokümanı döndüren worker sayısı (m)', pad.left + pw / 2, Hpx - 14);
+
+        const c = counts[activeM];
+        const p = pcts[activeM].toFixed(2);
+        const note = activeM === 0
+          ? 'IVF/prefix dışında kalan'
+          : activeM === 1
+          ? `1 worker kaybında tek riskli dilim (kayıp = ${p}% / 8 = ${(pcts[1] / 8).toFixed(3)} puan)`
+          : `${activeM - 1} worker çökse bile %100 hayatta kalır`;
+        document.getElementById('readout').innerHTML = `
+          <span class="text-[var(--foreground)] font-semibold">m=${activeM} worker</span>
+          <span style="color:${activeM === 1 ? cWarn : cDim}">${c.toLocaleString('tr-TR')} / 34.900 (${p}%) · ${note}</span>`;
+        return;
+      }
+
+      // Line chart: mode === 'f' (0..8) or mode === 'r' (0..1)
+      const isF = state.mode === 'f';
+      const xs = isF
+        ? [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        : Array.from({ length: 101 }, (_, i) => i / 100);
+
+      const xToPx = x => pad.left + (isF ? x / W : x) * pw;
+      const yToPx = y => pad.top + ph - (y / 100) * ph;
+
+      // Grid & Y ticks
+      for (let i = 0; i <= 4; i++) {
+        const v = i * 25;
+        const y = yToPx(v);
+        ctx.strokeStyle = border;
+        ctx.setLineDash(i === 0 ? [] : [2, 3]);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(pad.left + pw, y);
+        ctx.stroke();
+        ctx.fillStyle = muted;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(v + '%', pad.left - 8, y);
+      }
+      ctx.setLineDash([]);
+
+      // X ticks
+      const xTicks = isF ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : [0, 0.25, 0.5, 0.75, 1];
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (const t of xTicks) {
+        const x = xToPx(t);
+        ctx.strokeStyle = border;
+        ctx.beginPath();
+        ctx.moveTo(x, pad.top + ph);
+        ctx.lineTo(x, pad.top + ph + 4);
+        ctx.stroke();
+        ctx.fillText(isF ? String(t) : Math.round(t * 100) + '%', x, pad.top + ph + 6);
+      }
+      ctx.fillStyle = muted;
+      ctx.font = '12px system-ui, -apple-system, sans-serif';
+      ctx.fillText(isF ? 'Çöken worker sayısı (f / 8)' : 'Bağımsız worker arıza olasılığı (r)', pad.left + pw / 2, Hpx - 14);
+
+      const docY = x => (1 - (isF ? x / W : x)) * 100;
+      const ivfY = x => IVF_COV0 * (1 - (isF ? x / W : x)) * 100;
+      const dimY = x => isF ? dimCovF(state.o, x) : dimCovR(state.o, x);
+
+      // Single-query best/worst shaded band for IVF in f mode (subtle: 0% worst to Cov0 best for 1<=f<8)
+      if (isF) {
+        ctx.save();
+        ctx.fillStyle = cIvf;
+        ctx.globalAlpha = 0.07;
+        ctx.beginPath();
+        xs.forEach((x, i) => {
+          const y = x === W ? 0 : IVF_COV0 * 100;
+          if (i === 0) ctx.moveTo(xToPx(x), yToPx(y)); else ctx.lineTo(xToPx(x), yToPx(y));
+        });
+        for (let i = xs.length - 1; i >= 0; i--) {
+          const x = xs[i];
+          const y = x === 0 ? IVF_COV0 * 100 : 0;
+          ctx.lineTo(xToPx(x), yToPx(y));
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Draw curves
+      const curves = [
+        { fn: docY, color: cDoc, width: 2, dash: [] },
+        { fn: ivfY, color: cIvf, width: 2, dash: [] },
+        { fn: dimY, color: cDim, width: 2.8, dash: [] },
+      ];
+      for (const c of curves) {
+        ctx.strokeStyle = c.color;
+        ctx.lineWidth = c.width;
+        ctx.setLineDash(c.dash);
+        ctx.beginPath();
+        xs.forEach((x, i) => {
+          const px = xToPx(x), py = yToPx(c.fn(x));
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Worst-subset dashed curve for Dim Split at o=15 in f mode
+      if (isF && state.o === 15) {
+        ctx.strokeStyle = cDim;
+        ctx.globalAlpha = 0.5;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        xs.forEach((x, i) => {
+          const px = xToPx(x), py = yToPx(WORST_O15[x]);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+
+      // Active point (default f=1 or r=0.125 = 1/8)
+      const activeX = state.hoverIdx !== null ? xs[state.hoverIdx] : (isF ? 1 : 0.12);
+      const axPx = xToPx(activeX);
+
+      ctx.strokeStyle = fg;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(axPx, pad.top);
+      ctx.lineTo(axPx, pad.top + ph);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      for (const c of curves) {
+        ctx.fillStyle = c.color;
+        ctx.beginPath();
+        ctx.arc(axPx, yToPx(c.fn(activeX)), 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const dV = docY(activeX).toFixed(2);
+      const iV = ivfY(activeX).toFixed(2);
+      const mV = dimY(activeX).toFixed(2);
+      const worstTag = (isF && state.o === 15) ? ` <span class="opacity-75">(worst: ${WORST_O15[activeX].toFixed(2)}%)</span>` : '';
+      const xTitle = isF ? `f=${activeX} çöken` : `r=${Math.round(activeX * 100)}%`;
+
+      document.getElementById('readout').innerHTML = `
+        <span class="text-[var(--foreground)] font-semibold">${xTitle}</span>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span style="color:${cDoc}">Doc: %${dV}</span>
+          <span style="color:${cIvf}">IVF: %${iV}</span>
+          <span style="color:${cDim}">Dim (${state.o}×): %${mV}${worstTag}</span>
+        </div>`;
+    }
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.mode = btn.dataset.mode;
+        state.hoverIdx = null;
+        updateButtons();
+        draw();
+      });
+    });
+
+    document.querySelectorAll('.o-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.o = Number(btn.dataset.o);
+        updateButtons();
+        draw();
+      });
+    });
+
+    function handlePointer(clientX) {
+      const rect = canvas.getBoundingClientRect();
+      const relX = clientX - rect.left;
+      const t = Math.max(0, Math.min(1, (relX - geom.left) / geom.pw));
+      if (state.mode === 'hm') {
+        state.hoverIdx = Math.max(0, Math.min(8, Math.floor(t * 9)));
+      } else if (state.mode === 'f') {
+        state.hoverIdx = Math.max(0, Math.min(8, Math.round(t * W)));
+      } else {
+        state.hoverIdx = Math.max(0, Math.min(100, Math.round(t * 100)));
+      }
+      draw();
+    }
+
+    canvas.addEventListener('mousemove', e => handlePointer(e.clientX));
+    canvas.addEventListener('touchmove', e => {
+      if (e.touches[0]) handlePointer(e.touches[0].clientX);
+    }, { passive: true });
+    canvas.addEventListener('mouseleave', () => {
+      state.hoverIdx = null;
+      draw();
+    });
+
+    window.addEventListener('themechange', draw);
+    new ResizeObserver(draw).observe(wrap);
+
+    updateButtons();
+    draw();
+  </script>
+</body>
+</html>

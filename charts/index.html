@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Distributed RAG — Interactive Scaling Laws & GCP Charts</title>
+  <style>
+    :root { --bg:#ffffff; --fg:#0f172a; --muted:#64748b; --card:#f8fafc; --border:#e2e8f0; --accent:#2563eb; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#0b1120; --fg:#f1f5f9; --muted:#94a3b8; --card:#111827; --border:#1e293b; --accent:#60a5fa; }
+    }
+    body { background:var(--bg); color:var(--fg); font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; max-width:900px; margin:40px auto; padding:0 20px; line-height:1.5; }
+    h1 { font-size:1.6rem; margin-bottom:0.25rem; }
+    p.sub { color:var(--muted); margin-top:0; margin-bottom:1.75rem; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
+    a.card { display:block; padding:16px 18px; border:1px solid var(--border); border-radius:10px; background:var(--card); text-decoration:none; color:inherit; transition:border-color 0.15s; }
+    a.card:hover { border-color:var(--accent); }
+    .card h2 { font-size:1.05rem; margin:0 0 6px 0; color:var(--accent); }
+    .card p { font-size:0.88rem; margin:0; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <h1>Distributed RAG — Scaling Laws &amp; 9-VM GCP Charts</h1>
+  <p class="sub">Doc Split, Distributed IVF (Whole-List LPT), and Dimension Split (8.84M MS MARCO, D=384, W=8, nprobe=64).</p>
+  <div class="grid">
+    <a class="card" href="network_scaling.html">
+      <h2>1. Network Load Scaling</h2>
+      <p>Interactive W, D, N, nprobe, and oversampling (o) sweeps with equal-byte crossover (15x).</p>
+    </a>
+    <a class="card" href="compute_scaling.html">
+      <h2>2. Compute &amp; Tail Latency</h2>
+      <p>Worker scaling (W) and per-query load imbalance (&rho; = 1.00 vs 1.54x) effects.</p>
+    </a>
+    <a class="card" href="memory_merge_scaling.html">
+      <h2>3. Memory &amp; Merge Scaling</h2>
+      <p>Per-worker RAM footprint and coordinator merge overhead across W, N, D, and o.</p>
+    </a>
+    <a class="card" href="fault_scaling.html">
+      <h2>4. Fault Tolerance Scaling</h2>
+      <p>Zero-replication survival across f = 0..7 failed workers (1 &minus; f/W vs Dimension Split).</p>
+    </a>
+    <a class="card" href="gcp_validation_charts.html">
+      <h2>5. Live 9-VM GCP Validation</h2>
+      <p>4-tab measured GCP data: Quorum Straggler-Drop, Fault f=0..7, Scaling W=1..8, Batch B=1..64.</p>
+    </a>
+  </div>
+</body>
+</html>

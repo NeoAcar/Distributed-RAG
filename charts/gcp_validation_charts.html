@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #ffffff;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --card: #f8fafc;
+      --card-border: #e2e8f0;
+      --border: #cbd5e1;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --chart-1: #dc2626;
+      --chart-2: #2563eb;
+      --chart-3: #d97706;
+      --chart-4: #059669;
+      --warning: #d97706;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --card: #111827;
+        --card-border: #1e293b;
+        --border: #334155;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --chart-1: #f87171;
+        --chart-2: #60a5fa;
+        --chart-3: #fbbf24;
+        --chart-4: #34d399;
+        --warning: #fbbf24;
+      }
+    }
+    html, body {
+      background: var(--background);
+      color: var(--foreground);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    body {
+      max-width: 980px;
+      margin: 24px auto;
+      padding: 0 20px;
+    }
+  </style>
+</head>
+<body class="text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-1 space-y-2 min-w-0">
+    <!-- Single compact control row: view tabs + sub-metric toggle -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)] text-xs">
+      <div id="tabs" class="flex items-center gap-1 overflow-x-auto whitespace-nowrap">
+        <button data-tab="quorum" class="tab-btn px-2.5 py-1 rounded font-medium cursor-pointer transition-colors">Quorum (Straggler-Drop)</button>
+        <button data-tab="fault" class="tab-btn px-2.5 py-1 rounded font-medium cursor-pointer transition-colors">Çökme (f=0..7)</button>
+        <button data-tab="scale" class="tab-btn px-2.5 py-1 rounded font-medium cursor-pointer transition-colors">Ölçekleme (W=1..8)</button>
+        <button data-tab="batch" class="tab-btn px-2.5 py-1 rounded font-medium cursor-pointer transition-colors">Batch (B=1..64)</button>
+      </div>
+      <div id="subcontrols" class="flex items-center gap-1"></div>
+    </div>
+
+    <!-- Legend + key callout -->
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div id="legend" class="flex flex-wrap items-center gap-x-3 gap-y-1"></div>
+      <div id="callout" class="font-mono text-[var(--muted-foreground)]"></div>
+    </div>
+
+    <!-- Responsive SVG chart container -->
+    <div class="relative w-full min-w-0">
+      <svg id="svg" class="w-full block select-none" viewBox="0 0 720 270" preserveAspectRatio="xMidYMid meet"></svg>
+      <div id="tip" class="hidden pointer-events-none absolute z-10 px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-xs font-mono shadow-sm whitespace-nowrap"></div>
+    </div>
+  </div>
+
+  <script>
+    // Verified 9-VM GCP data (results/gcp-scaling & results/gcp-round2, 8.84M MS MARCO, nprobe=64)
+    const DATA = {
+      // Tab 1: Dynamic Quorum Straggler-Drop (B=1, W=8, 1000q)
+      quorum: {
+        ivf: [
+          { q: '8/8', p50: 18.61, p95: 25.84, p99: 30.41, ovl: 96.13, rec: 54.34, mrr: 29.31 },
+          { q: '7/8', p50: 16.00, p95: 20.16, p99: 22.84, ovl: 80.08, rec: 46.80, mrr: 25.97 },
+          { q: '6/8', p50: 14.00, p95: 16.75, p99: 18.06, ovl: 63.46, rec: 37.55, mrr: 20.65 },
+        ],
+        dim15: [
+          { q: '8/8', p50: 17.29, p95: 25.85, p99: 35.14, ovl: 87.86, rec: 53.64, mrr: 29.07 },
+          { q: '7/8', p50: 16.67, p95: 21.43, p99: 25.25, ovl: 83.70, rec: 54.20, mrr: 30.00 },
+          { q: '6/8', p50: 15.65, p95: 17.15, p99: 17.83, ovl: 80.03, rec: 53.40, mrr: 29.36 },
+        ],
+        dim100: [
+          { q: '8/8', p50: 22.52, p95: 32.27, p99: 45.13, ovl: 92.61, rec: 54.04, mrr: 29.24 },
+          { q: '7/8', p50: 19.05, p95: 22.06, p99: 23.61, ovl: 86.91, rec: 53.80, mrr: 29.95 },
+          { q: '6/8', p50: 17.87, p95: 20.00, p99: 21.39, ovl: 83.04, rec: 53.40, mrr: 29.71 },
+        ],
+      },
+      // Tab 2: Full 3,490q Fault Tolerance (f=0,1,2,4,6,7, zero replication)
+      fault: {
+        fs: [0, 1, 2, 4, 6, 7],
+        doc:    { rec: [56.51, 50.57, 44.53, 29.11, 15.35, 9.11],  mrr: [30.23, 27.45, 24.46, 16.62, 8.95, 5.23],  ovl: [100.0, 87.16, 74.21, 48.71, 23.43, 12.87] },
+        ivf:    { rec: [54.34, 48.33, 42.49, 29.96, 15.10, 8.31],  mrr: [29.31, 26.26, 23.22, 16.89, 8.98, 5.09],  ovl: [96.13, 85.20, 73.34, 49.42, 24.75, 12.68] },
+        dim15:  { rec: [53.64, 53.09, 52.96, 51.71, 47.78, 40.64], mrr: [29.07, 28.80, 28.64, 27.72, 25.60, 21.42], ovl: [87.86, 83.73, 80.56, 72.91, 60.06, 43.83] },
+        dim100: { rec: [54.04, 53.69, 53.19, 52.35, 48.42, 40.64], mrr: [29.24, 28.99, 28.85, 27.87, 25.72, 21.42], ovl: [92.61, 86.92, 83.27, 75.42, 61.99, 43.83] },
+      },
+      // Tab 3: Strong Scaling W=1(Direct),2,4,8 (Round 1 GCP)
+      scale: {
+        ws: [1, 2, 4, 8],
+        doc: { p50: [1324.9, 667.7, 360.8, 180.9], p95: [1925.4, 1313.7, 645.2, 270.4], spd: [1.00, 1.98, 3.67, 7.32] },
+        ivf: { p50: [88.26, 49.55, 35.53, 20.15],  p95: [100.31, 73.53, 53.25, 29.31],  spd: [1.00, 1.78, 2.48, 4.38] },
+        dim: { p50: [89.00, 47.89, 26.69, 16.69],  p95: [98.67, 54.71, 30.06, 21.13],   spd: [1.00, 1.86, 3.33, 5.33] },
+      },
+      // Tab 4: Batch Ablation (B=1,8,32,64, W=8, 3490q)
+      batch: {
+        bs: [1, 8, 32, 64],
+        doc:    { qps: [4.2, 10.4, 11.0, 11.3],   msq: [236.5, 95.0, 90.1, 88.1],  rho: [1.00, 1.00, 1.00, 1.00] },
+        ivf:    { qps: [52.0, 82.5, 117.1, 142.9], msq: [18.61, 11.89, 8.40, 6.88], rho: [1.54, 1.19, 1.10, 1.08] },
+        dim15:  { qps: [54.6, 52.8, 64.8, 71.1],  msq: [17.29, 18.08, 15.36, 13.69], rho: [1.00, 1.00, 1.00, 1.00] },
+        dim100: { qps: [42.2, 48.1, 54.9, 63.6],  msq: [22.52, 20.03, 16.61, 15.68], rho: [1.00, 1.00, 1.00, 1.00] },
+      }
+    };
+
+    const state = {
+      tab: 'quorum',
+      quorumMetric: 'mrr',  // mrr | rec | ovl
+      faultMetric: 'rec',   // rec | mrr | ovl
+      scaleMetric: 'spd',   // spd | p95 | p50
+      batchMetric: 'qps',   // qps | rho
+    };
+
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    function colors() {
+      return {
+        dim15:  cssVar('--chart-1') || '#2563eb',
+        ivf:    cssVar('--chart-2') || '#ea580c',
+        dim100: cssVar('--chart-3') || '#16a34a',
+        doc:    cssVar('--chart-4') || '#9333ea',
+        muted:  cssVar('--muted-foreground') || '#888',
+        fg:     cssVar('--foreground') || '#eee',
+        grid:   cssVar('--card-border') || '#333',
+      };
+    }
+
+    function el(tag, attrs = {}, text = null) {
+      const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      if (text !== null) n.textContent = text;
+      return n;
+    }
+
+    const svg = document.getElementById('svg');
+    const tip = document.getElementById('tip');
+
+    function showTip(evt, html) {
+      const rect = svg.parentElement.getBoundingClientRect();
+      tip.innerHTML = html;
+      tip.classList.remove('hidden');
+      const x = evt.clientX - rect.left + 12;
+      const y = evt.clientY - rect.top - 10;
+      const maxX = rect.width - tip.offsetWidth - 8;
+      tip.style.left = Math.max(4, Math.min(x, maxX)) + 'px';
+      tip.style.top = Math.max(4, Math.min(y, rect.height - tip.offsetHeight - 4)) + 'px';
+    }
+    function hideTip() { tip.classList.add('hidden'); }
+
+    function setSubcontrols(items, activeKey, onPick) {
+      const box = document.getElementById('subcontrols');
+      box.innerHTML = '';
+      for (const [k, label] of items) {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.className = 'px-2 py-0.5 rounded text-xs cursor-pointer border transition-colors ' +
+          (k === activeKey
+            ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent font-medium'
+            : 'border-[var(--card-border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]');
+        b.onclick = () => { onPick(k); render(); };
+        box.appendChild(b);
+      }
+    }
+
+    function setLegend(items) {
+      const leg = document.getElementById('legend');
+      leg.innerHTML = items.map(([color, label, dashed]) =>
+        `<span class="inline-flex items-center gap-1.5 text-[var(--foreground)]">
+          <span class="inline-block w-3 h-0.5" style="background:${dashed ? 'transparent' : color};border-top:${dashed ? '2px dashed ' + color : 'none'}"></span>
+          <span>${label}</span>
+        </span>`
+      ).join('');
+    }
+
+    function drawAxes(W, H, pad, xTicks, yTicks, xLabel, yLabel, xMap, yMap, c) {
+      for (const yt of yTicks) {
+        const y = yMap(yt.v);
+        svg.appendChild(el('line', { x1: pad.l, y1: y, x2: W - pad.r, y2: y, stroke: c.grid, 'stroke-width': 1 }));
+        svg.appendChild(el('text', { x: pad.l - 8, y: y + 4, fill: c.muted, 'font-size': 12, 'text-anchor': 'end' }, yt.label));
+      }
+      for (const xt of xTicks) {
+        const x = xMap(xt.v);
+        svg.appendChild(el('line', { x1: x, y1: pad.t, x2: x, y2: H - pad.b, stroke: c.grid, 'stroke-width': 0.7, 'stroke-dasharray': '2,3' }));
+        svg.appendChild(el('text', { x, y: H - pad.b + 18, fill: c.muted, 'font-size': 12, 'text-anchor': 'middle' }, xt.label));
+      }
+      svg.appendChild(el('line', { x1: pad.l, y1: H - pad.b, x2: W - pad.r, y2: H - pad.b, stroke: c.muted, 'stroke-width': 1 }));
+      svg.appendChild(el('line', { x1: pad.l, y1: pad.t, x2: pad.l, y2: H - pad.b, stroke: c.muted, 'stroke-width': 1 }));
+      svg.appendChild(el('text', { x: (pad.l + W - pad.r) / 2, y: H - 4, fill: c.muted, 'font-size': 12, 'text-anchor': 'middle' }, xLabel));
+      const ym = (pad.t + H - pad.b) / 2;
+      svg.appendChild(el('text', { x: 14, y: ym, fill: c.muted, 'font-size': 12, 'text-anchor': 'middle', transform: `rotate(-90 14 ${ym})` }, yLabel));
+    }
+
+    function drawSeries(pts, color, dashed, labelFn, tipFn) {
+      const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      svg.appendChild(el('path', {
+        d, fill: 'none', stroke: color, 'stroke-width': dashed ? 1.8 : 2.6,
+        'stroke-dasharray': dashed ? '5,4' : 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+      }));
+      for (const p of pts) {
+        const dot = el('circle', { cx: p.x, cy: p.y, r: dashed ? 3.5 : 5, fill: color, stroke: cssVar('--background') || '#000', 'stroke-width': 1.5, style: 'cursor:pointer' });
+        dot.addEventListener('mousemove', e => showTip(e, tipFn(p)));
+        dot.addEventListener('mouseleave', hideTip);
+        svg.appendChild(dot);
+        if (labelFn) {
+          const lbl = labelFn(p);
+          if (lbl) svg.appendChild(el('text', { x: p.x + (lbl.dx || 0), y: p.y + (lbl.dy || -9), fill: color, 'font-size': 12, 'font-weight': '600', 'text-anchor': lbl.anchor || 'middle' }, lbl.text));
+        }
+      }
+    }
+
+    function renderQuorum(c) {
+      const m = state.quorumMetric;
+      const mName = m === 'mrr' ? 'MRR@10 (%)' : m === 'rec' ? 'Recall@10 (%)' : 'Overlap@10 (%)';
+      setSubcontrols([['mrr', 'MRR@10'], ['rec', 'Recall@10'], ['ovl', 'Overlap@10']], m, k => state.quorumMetric = k);
+      setLegend([[c.dim15, 'Dim Split 15×'], [c.dim100, 'Dim Split 100×'], [c.ivf, 'Dist. IVF']]);
+      document.getElementById('callout').textContent = 'Sol-üst daha iyi (düşük p99 + yüksek kalite)';
+
+      const W = 720, H = 270, pad = { l: 58, r: 22, t: 18, b: 40 };
+      const xMin = 15, xMax = 48;
+      const yMin = m === 'mrr' ? 18 : m === 'rec' ? 35 : 60;
+      const yMax = m === 'mrr' ? 32 : m === 'rec' ? 58 : 100;
+      const xMap = v => pad.l + (v - xMin) / (xMax - xMin) * (W - pad.l - pad.r);
+      const yMap = v => H - pad.b - (v - yMin) / (yMax - yMin) * (H - pad.t - pad.b);
+
+      const xTicks = [15, 20, 25, 30, 35, 40, 45].map(v => ({ v, label: `${v} ms` }));
+      const yStep = m === 'mrr' ? 2 : m === 'rec' ? 5 : 10;
+      const yTicks = [];
+      for (let v = yMin; v <= yMax; v += yStep) yTicks.push({ v, label: `${v}%` });
+      drawAxes(W, H, pad, xTicks, yTicks, 'Gerçek GCP p99 Gecikme (ms) — daha sol daha hızlı', mName, xMap, yMap, c);
+
+      const mk = (arr, name) => arr.map(r => ({ x: xMap(r.p99), y: yMap(r[m]), r, name }));
+      drawSeries(mk(DATA.quorum.ivf, 'Dist. IVF'), c.ivf, false,
+        p => ({ text: p.r.q, dx: p.r.q === '6/8' ? 14 : 0, dy: p.r.q === '8/8' ? -10 : 15 }),
+        p => `<b>${p.name} (Q=${p.r.q})</b><br>p50=${p.r.p50}ms · p95=${p.r.p95}ms · <b>p99=${p.r.p99}ms</b><br>R@10=${p.r.rec}% · MRR@10=${p.r.mrr}% · Ovl=${p.r.ovl}%`
+      );
+      drawSeries(mk(DATA.quorum.dim15, 'Dim Split 15×'), c.dim15, false,
+        p => ({ text: p.r.q, dx: p.r.q === '6/8' ? -2 : 0, dy: -9 }),
+        p => `<b>${p.name} (Q=${p.r.q})</b><br>p50=${p.r.p50}ms · p95=${p.r.p95}ms · <b>p99=${p.r.p99}ms</b><br>R@10=${p.r.rec}% · MRR@10=${p.r.mrr}% · Ovl=${p.r.ovl}%`
+      );
+      drawSeries(mk(DATA.quorum.dim100, 'Dim Split 100×'), c.dim100, false,
+        p => ({ text: p.r.q, dx: p.r.q === '8/8' ? -14 : 0, dy: p.r.q === '7/8' ? 16 : -9 }),
+        p => `<b>${p.name} (Q=${p.r.q})</b><br>p50=${p.r.p50}ms · p95=${p.r.p95}ms · <b>p99=${p.r.p99}ms</b><br>R@10=${p.r.rec}% · MRR@10=${p.r.mrr}% · Ovl=${p.r.ovl}%`
+      );
+    }
+
+    function renderFault(c) {
+      const m = state.faultMetric;
+      const mName = m === 'rec' ? 'Recall@10 (%)' : m === 'mrr' ? 'MRR@10 (%)' : 'Overlap@10 (%)';
+      setSubcontrols([['rec', 'Recall@10'], ['mrr', 'MRR@10'], ['ovl', 'Overlap@10']], m, k => state.faultMetric = k);
+      setLegend([[c.dim100, 'Dim 100×'], [c.dim15, 'Dim 15×'], [c.ivf, 'Dist. IVF'], [c.doc, 'Doc Split'], [c.muted, 'Teorik (1 − f/8)', true]]);
+      document.getElementById('callout').textContent = 'Tam 3.490 sorgu · replikasyonsuz';
+
+      const W = 720, H = 270, pad = { l: 58, r: 22, t: 16, b: 40 };
+      const yMax = m === 'rec' ? 60 : m === 'mrr' ? 34 : 104;
+      const xMap = f => pad.l + (f / 7) * (W - pad.l - pad.r);
+      const yMap = v => H - pad.b - (v / yMax) * (H - pad.t - pad.b);
+
+      const xTicks = DATA.fault.fs.map(f => ({ v: f, label: `f=${f} (${8 - f}/8)` }));
+      const yStep = m === 'rec' ? 15 : m === 'mrr' ? 10 : 20;
+      const yTicks = [];
+      for (let v = 0; v <= yMax; v += yStep) yTicks.push({ v, label: `${v}%` });
+      drawAxes(W, H, pad, xTicks, yTicks, 'Çöken Worker Sayısı (f / 8)', mName, xMap, yMap, c);
+
+      // Theoretical (1 - f/8) scaled to IVF f=0
+      const base0 = DATA.fault.ivf[m][0];
+      const theoPts = DATA.fault.fs.map(f => ({ x: xMap(f), y: yMap(base0 * (8 - f) / 8), f, val: base0 * (8 - f) / 8 }));
+      drawSeries(theoPts, c.muted, true, null, p => `<b>Teorik (1 − f/8)</b><br>f=${p.f}: ${p.val.toFixed(1)}%`);
+
+      const mk = (key, name) => DATA.fault.fs.map((f, i) => ({ x: xMap(f), y: yMap(DATA.fault[key][m][i]), f, val: DATA.fault[key][m][i], name }));
+      drawSeries(mk('doc', 'Doc Split'), c.doc, false, null, p => `<b>${p.name} (f=${p.f})</b><br>${mName}: ${p.val.toFixed(2)}%`);
+      drawSeries(mk('ivf', 'Dist. IVF'), c.ivf, false,
+        p => (p.f === 4 || p.f === 7) ? { text: `${p.val.toFixed(1)}%`, dy: 16 } : null,
+        p => `<b>${p.name} (f=${p.f})</b><br>${mName}: ${p.val.toFixed(2)}%`
+      );
+      drawSeries(mk('dim15', 'Dim 15×'), c.dim15, false, null, p => `<b>${p.name} (f=${p.f})</b><br>${mName}: ${p.val.toFixed(2)}%`);
+      drawSeries(mk('dim100', 'Dim 100×'), c.dim100, false,
+        p => (p.f === 4 || p.f === 7) ? { text: `${p.val.toFixed(1)}%`, dy: -10 } : null,
+        p => `<b>${p.name} (f=${p.f})</b><br>${mName}: ${p.val.toFixed(2)}%`
+      );
+    }
+
+    function renderScale(c) {
+      const m = state.scaleMetric;
+      const mName = m === 'spd' ? 'Hızlanma (× vs W=1 Direct)' : m === 'p95' ? 'p95 Gecikme (ms)' : 'p50 Gecikme (ms)';
+      setSubcontrols([['spd', 'Speedup'], ['p95', 'p95 (ms)'], ['p50', 'p50 (ms)']], m, k => state.scaleMetric = k);
+      const leg = [[c.dim15, 'Dim Split 15×'], [c.ivf, 'Dist. IVF'], [c.doc, 'Doc Split']];
+      if (m === 'spd') leg.push([c.muted, 'İdeal (W×)', true]);
+      setLegend(leg);
+      document.getElementById('callout').textContent = m === 'spd' ? 'Koordinatörsüz W=1 Direct bazlı' : 'IVF vs Dim (Doc 181–1925 ms log dışında)';
+
+      const W = 720, H = 270, pad = { l: 58, r: 22, t: 16, b: 40 };
+      const xMap = w => pad.l + (Math.log2(w) / 3) * (W - pad.l - pad.r);
+
+      if (m === 'spd') {
+        const yMap = v => H - pad.b - (v / 8.5) * (H - pad.t - pad.b);
+        drawAxes(W, H, pad, DATA.scale.ws.map(w => ({ v: w, label: `W=${w}` })),
+          [1, 2, 4, 6, 8].map(v => ({ v, label: `${v}×` })), 'Worker Sayısı (W)', mName, xMap, yMap, c);
+        drawSeries(DATA.scale.ws.map(w => ({ x: xMap(w), y: yMap(w), w, val: w })), c.muted, true, null, p => `<b>İdeal</b>: ${p.w}×`);
+        for (const [key, name, col, dy] of [['doc', 'Doc Split', c.doc, -10], ['dim', 'Dim Split 15×', c.dim15, -10], ['ivf', 'Dist. IVF', c.ivf, 16]]) {
+          drawSeries(DATA.scale.ws.map((w, i) => ({ x: xMap(w), y: yMap(DATA.scale[key].spd[i]), w, val: DATA.scale[key].spd[i], name })), col, false,
+            p => p.w === 8 ? { text: `${p.val.toFixed(2)}×`, dx: -12, dy } : null,
+            p => `<b>${p.name} (W=${p.w})</b><br>Speedup: ${p.val.toFixed(2)}×`
+          );
+        }
+      } else {
+        // Log scale latency so Doc, IVF, and Dim all fit cleanly!
+        const lMin = Math.log10(10), lMax = Math.log10(2500);
+        const yMap = v => H - pad.b - (Math.log10(v) - lMin) / (lMax - lMin) * (H - pad.t - pad.b);
+        drawAxes(W, H, pad, DATA.scale.ws.map(w => ({ v: w, label: `W=${w}` })),
+          [20, 50, 100, 300, 1000, 2000].map(v => ({ v, label: `${v}` })), 'Worker Sayısı (W)', mName + ' [log]', xMap, yMap, c);
+        for (const [key, name, col, dy] of [['doc', 'Doc Split', c.doc, -9], ['ivf', 'Dist. IVF', c.ivf, -9], ['dim', 'Dim Split 15×', c.dim15, 16]]) {
+          drawSeries(DATA.scale.ws.map((w, i) => ({ x: xMap(w), y: yMap(DATA.scale[key][m][i]), w, val: DATA.scale[key][m][i], name })), col, false,
+            p => p.w === 8 ? { text: `${p.val.toFixed(1)}ms`, dx: -16, dy } : null,
+            p => `<b>${p.name} (W=${p.w})</b><br>${m}: ${p.val.toFixed(2)} ms`
+          );
+        }
+      }
+    }
+
+    function renderBatch(c) {
+      const m = state.batchMetric;
+      const mName = m === 'qps' ? 'Throughput (QPS)' : 'Yük Dengesi (ρ = max/ort)';
+      setSubcontrols([['qps', 'QPS (Throughput)'], ['rho', 'Yük Dengesi (ρ)']], m, k => state.batchMetric = k);
+      setLegend([[c.ivf, 'Dist. IVF'], [c.dim15, 'Dim 15×'], [c.dim100, 'Dim 100×'], [c.doc, 'Doc Split']]);
+      document.getElementById('callout').textContent = m === 'qps' ? 'B=1 online: Dim önde · B=64 batch: IVF 142.9 QPS' : 'Batch büyüyünce IVF straggler (ρ) 1.54 → 1.08 düşer';
+
+      const W = 720, H = 270, pad = { l: 58, r: 22, t: 16, b: 40 };
+      const xMap = b => pad.l + (DATA.batch.bs.indexOf(b) / 3) * (W - pad.l - pad.r);
+      const yMin = m === 'qps' ? 0 : 0.9;
+      const yMax = m === 'qps' ? 155 : 1.65;
+      const yMap = v => H - pad.b - (v - yMin) / (yMax - yMin) * (H - pad.t - pad.b);
+
+      const yTicks = m === 'qps'
+        ? [0, 30, 60, 90, 120, 150].map(v => ({ v, label: `${v}` }))
+        : [1.0, 1.2, 1.4, 1.6].map(v => ({ v, label: v.toFixed(1) }));
+      drawAxes(W, H, pad, DATA.batch.bs.map(b => ({ v: b, label: `B=${b}` })), yTicks, 'Batch Boyutu (tek istekteki sorgu sayısı)', mName, xMap, yMap, c);
+
+      for (const [key, name, col, dy] of [['ivf', 'Dist. IVF', c.ivf, -10], ['dim15', 'Dim 15×', c.dim15, -10], ['dim100', 'Dim 100×', c.dim100, 16], ['doc', 'Doc Split', c.doc, -9]]) {
+        drawSeries(DATA.batch.bs.map((b, i) => ({ x: xMap(b), y: yMap(DATA.batch[key][m][i]), b, val: DATA.batch[key][m][i], msq: DATA.batch[key].msq[i], rho: DATA.batch[key].rho[i], qps: DATA.batch[key].qps[i], name })), col, false,
+          p => (p.b === 64 || (m === 'rho' && p.b === 1 && key === 'ivf')) ? { text: m === 'qps' ? `${p.val.toFixed(1)}` : p.val.toFixed(2), dx: p.b === 64 ? -12 : 12, dy } : null,
+          p => `<b>${p.name} (B=${p.b})</b><br>QPS: ${p.qps} · ms/q: ${p.msq} · ρ: ${p.rho.toFixed(2)}`
+        );
+      }
+    }
+
+    function render() {
+      const c = colors();
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const active = b.dataset.tab === state.tab;
+        b.className = 'tab-btn px-2.5 py-1 rounded font-medium cursor-pointer transition-colors ' +
+          (active ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]');
+      });
+      svg.innerHTML = '';
+      if (state.tab === 'quorum') renderQuorum(c);
+      else if (state.tab === 'fault') renderFault(c);
+      else if (state.tab === 'scale') renderScale(c);
+      else renderBatch(c);
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      b.onclick = () => { state.tab = b.dataset.tab; render(); };
+    });
+    window.addEventListener('themechange', render);
+    render();
+  </script>
+</body>
+</html>

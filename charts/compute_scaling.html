@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #ffffff;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --card: #f8fafc;
+      --card-border: #e2e8f0;
+      --border: #cbd5e1;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --chart-1: #dc2626;
+      --chart-2: #2563eb;
+      --chart-3: #d97706;
+      --chart-4: #059669;
+      --warning: #d97706;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --card: #111827;
+        --card-border: #1e293b;
+        --border: #334155;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --chart-1: #f87171;
+        --chart-2: #60a5fa;
+        --chart-3: #fbbf24;
+        --chart-4: #34d399;
+        --warning: #fbbf24;
+      }
+    }
+    html, body {
+      background: var(--background);
+      color: var(--foreground);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    body {
+      max-width: 980px;
+      margin: 24px auto;
+      padding: 0 20px;
+    }
+  </style>
+</head>
+<body class="text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-2 space-y-2.5 min-w-0">
+    <!-- Single compact control row -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)] text-xs">
+      <div class="flex items-center gap-1 flex-wrap">
+        <span class="text-[var(--muted-foreground)] mr-1">X:</span>
+        <button data-axis="W" class="axis-btn px-2 py-1 rounded border border-[var(--card-border)] font-mono transition-colors">W</button>
+        <button data-axis="D" class="axis-btn px-2 py-1 rounded border border-[var(--card-border)] font-mono transition-colors">D</button>
+        <button data-axis="N" class="axis-btn px-2 py-1 rounded border border-[var(--card-border)] font-mono transition-colors">N</button>
+        <button data-axis="nprobe" class="axis-btn px-2 py-1 rounded border border-[var(--card-border)] font-mono transition-colors">nprobe</button>
+      </div>
+      <div class="flex items-center gap-1 flex-wrap">
+        <button data-mode="mac" class="mode-btn px-2 py-1 rounded border border-[var(--card-border)] transition-colors">Darboğaz (MAC)</button>
+        <button data-mode="rho" class="mode-btn px-2 py-1 rounded border border-[var(--card-border)] transition-colors">Denge (ρ)</button>
+        <button data-mode="sel" class="mode-btn px-2 py-1 rounded border border-[var(--card-border)] transition-colors">Top Seçim</button>
+      </div>
+    </div>
+
+    <!-- Legend -->
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--chart-1)"></span>Doc Split</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--chart-2)"></span>Distributed IVF (beklenen + best/worst)</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:var(--chart-4)"></span>Dim Split</span>
+      </div>
+      <span id="fixed-params" class="font-mono text-[var(--muted-foreground)] tabular-nums"></span>
+    </div>
+
+    <!-- Canvas chart -->
+    <div id="chart-wrap" class="w-full relative select-none" style="height: 270px;">
+      <canvas id="chart" class="w-full h-full block cursor-crosshair"></canvas>
+    </div>
+
+    <!-- Readout bar -->
+    <div id="readout" class="pt-1.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs font-mono tabular-nums"></div>
+  </div>
+
+  <script>
+    const BASE = { N: 8841823, D: 384, W: 8, C: 1024, nprobe: 64, k: 10, o: 15 };
+
+    const AXES = {
+      W:      { label: 'Worker sayısı (W)',          min: 1,  max: 64,   step: 1,    base: 8,                  ticks: [1, 8, 16, 32, 48, 64] },
+      D:      { label: 'Embedding boyutu (D)',       min: 64, max: 3072, step: 32,   base: 384,                ticks: [64, 384, 768, 1536, 2304, 3072] },
+      N:      { label: 'Doküman sayısı (N, log10)',  min: 4,  max: 10,   step: 0.05, base: Math.log10(BASE.N), ticks: [4, 5, 6, 7, 8, 9, 10], isLogN: true },
+      nprobe: { label: 'Seçilen cluster (nprobe)',   min: 1,  max: 256,  step: 1,    base: 64,                 ticks: [1, 16, 64, 128, 192, 256] },
+    };
+
+    const SERIES = [
+      { key: 'doc', name: 'Doc Split',       varName: '--chart-1', dash: [] },
+      { key: 'ivf', name: 'Distributed IVF', varName: '--chart-2', dash: [] },
+      { key: 'dim', name: 'Dim Split',       varName: '--chart-4', dash: [] },
+    ];
+
+    let state = { axis: 'W', mode: 'mac', hoverX: null };
+
+    // Expected maximum bin load when placing p balls uniformly into W bins (Poissonization — <0.1% error)
+    const emaxCache = new Map();
+    function expectedMaxBins(p, W) {
+      if (W <= 1) return p;
+      const key = p * 1000 + W;
+      if (emaxCache.has(key)) return emaxCache.get(key);
+      const lam = p / W;
+      let cdf = 0;
+      let term = Math.exp(-lam);
+      let emax = 0;
+      const limit = p + 60;
+      for (let m = 0; m < limit; m++) {
+        cdf = Math.min(1, cdf + term);
+        const tail = 1 - Math.pow(cdf, W);
+        emax += tail;
+        term *= lam / (m + 1);
+        if (tail < 1e-11 && m > lam) break;
+      }
+      const res = Math.min(p, Math.max(Math.ceil(p / W), emax));
+      emaxCache.set(key, res);
+      return res;
+    }
+
+    function paramsAt(axis, xVal) {
+      if (axis === 'N') return { ...BASE, N: Math.round(Math.pow(10, xVal)) };
+      return { ...BASE, [axis]: xVal };
+    }
+
+    function fmtN(n) {
+      if (n >= 1e9) return (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + 'B';
+      if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 2) + 'M';
+      if (n >= 1e3) return (n / 1e3).toFixed(0) + 'K';
+      return String(n);
+    }
+
+    function fmtNum(v, mode) {
+      if (mode === 'rho') return v.toFixed(2) + '×';
+      if (v >= 1e9) return (v / 1e9).toFixed(2) + 'G';
+      if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+      if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+      return Math.round(v).toString();
+    }
+
+    function fmtAxisVal(v, mode) {
+      if (mode === 'rho') return (v >= 10 ? Math.round(v) : v.toFixed(v % 1 === 0 ? 0 : 1)) + '×';
+      if (v >= 1e9) return (v / 1e9).toFixed(v >= 1e10 ? 0 : 1) + 'G';
+      if (v >= 1e6) return (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + 'M';
+      if (v >= 1e3) return (v / 1e3).toFixed(v >= 1e4 ? 0 : 1) + 'K';
+      return String(Math.round(v));
+    }
+
+    function computeMetrics(p, mode) {
+      const S = p.N * (p.nprobe / p.C); // expected docs in probed lists
+      const docsPerCluster = p.N / p.C;
+
+      const bestClusters  = Math.ceil(p.nprobe / p.W);
+      const expClusters   = expectedMaxBins(p.nprobe, p.W);
+      const worstClusters = p.nprobe;
+
+      if (mode === 'rho') {
+        const avgClusters = p.nprobe / p.W;
+        return {
+          doc: 1.0,
+          dim: 1.0,
+          ivf: expClusters / avgClusters,
+          ivf_best: bestClusters / avgClusters,
+          ivf_worst: worstClusters / avgClusters,
+        };
+      }
+
+      if (mode === 'sel') {
+        // Worker selection work: scanned_scores + L * log2(L)
+        const Ldoc = p.k;
+        const Ldim = p.k * p.o;
+        const sortDoc = Ldoc * Math.log2(Ldoc);
+        const sortDim = Ldim * Math.log2(Ldim);
+        return {
+          doc: Math.ceil(p.N / p.W) + sortDoc,
+          dim: S + sortDim,
+          ivf: expClusters * docsPerCluster + sortDoc,
+          ivf_best: bestClusters * docsPerCluster + sortDoc,
+          ivf_worst: worstClusters * docsPerCluster + sortDoc,
+        };
+      }
+
+      // mode === 'mac': bottleneck worker coordinate multiply-adds
+      return {
+        doc: Math.ceil(p.N / p.W) * p.D,
+        dim: S * (p.D / p.W),
+        ivf: expClusters * docsPerCluster * p.D,
+        ivf_best: bestClusters * docsPerCluster * p.D,
+        ivf_worst: worstClusters * docsPerCluster * p.D,
+      };
+    }
+
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    function updateButtons() {
+      document.querySelectorAll('.axis-btn').forEach(btn => {
+        const active = btn.dataset.axis === state.axis;
+        btn.style.background = active ? 'var(--primary)' : 'transparent';
+        btn.style.color = active ? 'var(--primary-foreground)' : 'var(--foreground)';
+        btn.style.borderColor = active ? 'var(--primary)' : 'var(--card-border)';
+      });
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        const active = btn.dataset.mode === state.mode;
+        btn.style.background = active ? 'var(--primary)' : 'transparent';
+        btn.style.color = active ? 'var(--primary-foreground)' : 'var(--foreground)';
+        btn.style.borderColor = active ? 'var(--primary)' : 'var(--card-border)';
+      });
+      const parts = [];
+      if (state.axis !== 'W') parts.push(`W=${BASE.W}`);
+      if (state.axis !== 'D') parts.push(`D=${BASE.D}`);
+      if (state.axis !== 'N') parts.push(`N=8.84M`);
+      if (state.axis !== 'nprobe') parts.push(`nprobe=${BASE.nprobe}`);
+      parts.push(`C=${BASE.C}`);
+      document.getElementById('fixed-params').textContent = 'Sabit: ' + parts.join(' · ') + ' (log Y)';
+    }
+
+    const canvas = document.getElementById('chart');
+    const wrap = document.getElementById('chart-wrap');
+    let geom = { left: 58, right: 16, top: 14, bottom: 38, pw: 500, ph: 218 };
+
+    function renderReadout(xVal, isHover) {
+      const p = paramsAt(state.axis, xVal);
+      const vals = computeMetrics(p, state.mode);
+      const colors = {};
+      SERIES.forEach(s => { colors[s.key] = cssVar(s.varName); });
+      const tag = isHover ? '' : ' (deney)';
+      const xLabel = state.axis === 'N' ? `N=${fmtN(p.N)}` : `${state.axis}=${xVal}`;
+      const band = vals.ivf_worst - vals.ivf_best > 0.005
+        ? ` <span class="opacity-75">[${fmtNum(vals.ivf_best, state.mode)}–${fmtNum(vals.ivf_worst, state.mode)}]</span>` : '';
+      document.getElementById('readout').innerHTML = `
+        <span class="text-[var(--foreground)] font-semibold">${xLabel}${tag}</span>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span style="color:${colors.doc}">Doc: ${fmtNum(vals.doc, state.mode)}</span>
+          <span style="color:${colors.ivf}">IVF: ${fmtNum(vals.ivf, state.mode)}${band}</span>
+          <span style="color:${colors.dim}">Dim: ${fmtNum(vals.dim, state.mode)}</span>
+        </div>`;
+    }
+
+    function draw() {
+      const rect = wrap.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const Wpx = Math.max(260, Math.floor(rect.width));
+      const Hpx = Math.floor(rect.height);
+      canvas.width = Wpx * dpr;
+      canvas.height = Hpx * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const ax = AXES[state.axis];
+      const pad = { left: 58, right: 16, top: 14, bottom: 38 };
+      const pw = Wpx - pad.left - pad.right;
+      const ph = Hpx - pad.top - pad.bottom;
+      geom = { ...pad, pw, ph, Wpx, Hpx };
+
+      const xs = [];
+      for (let x = ax.min; x <= ax.max + 1e-9; x += ax.step) xs.push(Number(x.toFixed(4)));
+      const data = xs.map(x => computeMetrics(paramsAt(state.axis, x), state.mode));
+
+      // Log Y scale
+      let minVal = Infinity, maxVal = 0;
+      for (const row of data) {
+        for (const s of SERIES) {
+          minVal = Math.min(minVal, row[s.key]);
+          maxVal = Math.max(maxVal, row[s.key]);
+        }
+        minVal = Math.min(minVal, row.ivf_best);
+        maxVal = Math.max(maxVal, row.ivf_worst);
+      }
+
+      let logMin, logMax, yTicks;
+      if (state.mode === 'rho') {
+        logMin = 0; // log2(1)
+        const maxPow = Math.max(3, Math.ceil(Math.log2(maxVal * 1.1)));
+        logMax = maxPow;
+        yTicks = [];
+        for (let p2 = 0; p2 <= maxPow; p2++) {
+          if (maxPow <= 5 || p2 % 2 === 0 || p2 === maxPow) yTicks.push(Math.pow(2, p2));
+        }
+      } else {
+        logMin = Math.floor(Math.log10(Math.max(1, minVal * 0.85)));
+        logMax = Math.ceil(Math.log10(Math.max(10, maxVal * 1.15)));
+        if (logMax <= logMin) logMax = logMin + 1;
+        yTicks = [];
+        const step = (logMax - logMin) > 5 ? 2 : 1;
+        for (let e = logMin; e <= logMax; e += step) yTicks.push(Math.pow(10, e));
+      }
+
+      const xToPx = x => pad.left + ((x - ax.min) / (ax.max - ax.min)) * pw;
+      const yToPx = y => {
+        const ly = state.mode === 'rho' ? Math.log2(Math.max(1, y)) : Math.log10(Math.max(1, y));
+        return pad.top + ph - ((ly - logMin) / (logMax - logMin)) * ph;
+      };
+
+      const fg = cssVar('--foreground');
+      const muted = cssVar('--muted-foreground');
+      const border = cssVar('--card-border');
+
+      ctx.clearRect(0, 0, Wpx, Hpx);
+      ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
+
+      // Horizontal gridlines & Y ticks
+      yTicks.forEach((val, idx) => {
+        const y = yToPx(val);
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1;
+        ctx.setLineDash(idx === 0 ? [] : [2, 3]);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(pad.left + pw, y);
+        ctx.stroke();
+
+        ctx.fillStyle = muted;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(fmtAxisVal(val, state.mode), pad.left - 8, y);
+      });
+      ctx.setLineDash([]);
+
+      // X ticks & label
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (const t of ax.ticks) {
+        const x = xToPx(t);
+        ctx.strokeStyle = border;
+        ctx.beginPath();
+        ctx.moveTo(x, pad.top + ph);
+        ctx.lineTo(x, pad.top + ph + 4);
+        ctx.stroke();
+        const tLabel = ax.isLogN ? fmtN(Math.pow(10, t)) : String(t);
+        ctx.fillText(tLabel, x, pad.top + ph + 6);
+      }
+      ctx.fillStyle = muted;
+      ctx.font = '12px system-ui, -apple-system, sans-serif';
+      ctx.fillText(ax.label, pad.left + pw / 2, Hpx - 14);
+
+      // Experiment marker
+      const bx = xToPx(ax.base);
+      ctx.strokeStyle = muted;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(bx, pad.top);
+      ctx.lineTo(bx, pad.top + ph);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = muted;
+      ctx.font = '12px ui-monospace, monospace';
+      ctx.textAlign = bx > pad.left + pw * 0.78 ? 'right' : 'left';
+      ctx.textBaseline = 'top';
+      const baseLabel = ax.isLogN ? 'deney (8.84M)' : `deney (${ax.base})`;
+      ctx.fillText(baseLabel, bx + (bx > pad.left + pw * 0.78 ? -5 : 5), pad.top + 2);
+
+      // IVF best–worst shaded band
+      const ivfColor = cssVar('--chart-2');
+      ctx.save();
+      ctx.fillStyle = ivfColor;
+      ctx.globalAlpha = 0.14;
+      ctx.beginPath();
+      xs.forEach((x, idx) => {
+        const px = xToPx(x), py = yToPx(data[idx].ivf_worst);
+        if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      for (let idx = xs.length - 1; idx >= 0; idx--) {
+        ctx.lineTo(xToPx(xs[idx]), yToPx(data[idx].ivf_best));
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = ivfColor;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([3, 3]);
+      for (const field of ['ivf_best', 'ivf_worst']) {
+        ctx.beginPath();
+        xs.forEach((x, idx) => {
+          const px = xToPx(x), py = yToPx(data[idx][field]);
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Series lines (draw Doc dashed in rho mode since it overlaps Dim at 1.0x)
+      for (const s of SERIES) {
+        const color = cssVar(s.varName);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = s.key === 'dim' ? 2.6 : 2;
+        ctx.setLineDash(state.mode === 'rho' && s.key === 'doc' ? [5, 5] : s.dash);
+        ctx.beginPath();
+        xs.forEach((x, idx) => {
+          const px = xToPx(x), py = yToPx(data[idx][s.key]);
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Active point
+      const activeX = state.hoverX !== null ? state.hoverX : ax.base;
+      const activePx = xToPx(activeX);
+      const activeVals = computeMetrics(paramsAt(state.axis, activeX), state.mode);
+
+      if (state.hoverX !== null) {
+        ctx.strokeStyle = fg;
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(activePx, pad.top);
+        ctx.lineTo(activePx, pad.top + ph);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      for (const s of SERIES) {
+        ctx.fillStyle = cssVar(s.varName);
+        ctx.beginPath();
+        ctx.arc(activePx, yToPx(activeVals[s.key]), 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      renderReadout(activeX, state.hoverX !== null);
+    }
+
+    document.querySelectorAll('.axis-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.axis = btn.dataset.axis;
+        state.hoverX = null;
+        updateButtons();
+        draw();
+      });
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.mode = btn.dataset.mode;
+        updateButtons();
+        draw();
+      });
+    });
+
+    function handlePointer(clientX) {
+      const rect = canvas.getBoundingClientRect();
+      const relX = clientX - rect.left;
+      const ax = AXES[state.axis];
+      const t = Math.max(0, Math.min(1, (relX - geom.left) / geom.pw));
+      const raw = ax.min + t * (ax.max - ax.min);
+      const snapped = Number((Math.round((raw - ax.min) / ax.step) * ax.step + ax.min).toFixed(4));
+      state.hoverX = Math.max(ax.min, Math.min(ax.max, snapped));
+      draw();
+    }
+
+    canvas.addEventListener('mousemove', e => handlePointer(e.clientX));
+    canvas.addEventListener('touchmove', e => {
+      if (e.touches[0]) handlePointer(e.touches[0].clientX);
+    }, { passive: true });
+    canvas.addEventListener('mouseleave', () => {
+      state.hoverX = null;
+      draw();
+    });
+
+    window.addEventListener('themechange', draw);
+    new ResizeObserver(draw).observe(wrap);
+
+    updateButtons();
+    draw();
+  </script>
+</body>
+</html>
