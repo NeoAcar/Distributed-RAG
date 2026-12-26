@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scaling Laws — Final 6 Grafik Seti</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #ffffff;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --card: #f8fafc;
+      --card-border: #e2e8f0;
+      --border: #cbd5e1;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #e2e8f0;
+      --secondary-foreground: #0f172a;
+      --chart-1: #dc2626;
+      --chart-2: #2563eb;
+      --chart-3: #d97706;
+      --chart-4: #059669;
+      --warning: #d97706;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --card: #111827;
+        --card-border: #1e293b;
+        --border: #334155;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --secondary: #1e293b;
+        --secondary-foreground: #f1f5f9;
+        --chart-1: #f87171;
+        --chart-2: #60a5fa;
+        --chart-3: #fbbf24;
+        --chart-4: #34d399;
+        --warning: #fbbf24;
+      }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5 min-w-0">
+
+    <!-- Header -->
+    <header class="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-[var(--border)]">
+      <div class="space-y-1 min-w-0">
+        <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--foreground)]">
+          Scaling Laws — Final 6 Grafik
+        </h1>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
+          Referans GCP deney noktası (kesikli):
+          <span class="font-mono text-[var(--foreground)]">N=8.84M, D=384, W=8, C=1024, p=64, k=10, o=15×</span>
+        </p>
+      </div>
+
+      <!-- Legend -->
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 rounded-lg bg-[var(--card)] border border-[var(--border)] text-xs">
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3 rounded-full inline-block" style="background:var(--chart-1); height:3px;"></span>
+          <span>Doc Split</span>
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3 rounded-full inline-block" style="background:var(--chart-2); height:3px;"></span>
+          <span>IVF Split <span class="text-[var(--muted-foreground)]">(+ best–worst bant)</span></span>
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3 rounded-full inline-block" style="background:var(--chart-4); height:3px;"></span>
+          <span>Dim Split</span>
+        </span>
+        <span class="inline-flex items-center gap-1.5 text-[var(--muted-foreground)]">
+          <span class="w-2.5 h-2.5 rounded-full border-2 border-[var(--foreground)] inline-block"></span>
+          <span>Gerçek GCP</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- 3x2 Grid of 6 final plots -->
+    <main id="grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 min-w-0"></main>
+
+    <footer class="pt-3 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2">
+      <span>C(N) = 0.344√N (N=8.84M → C=1024) · S = Np/C · A = W(1 − (1 − 1/W)ᵖ) · L = o·k · hₘ: gerçek MS MARCO</span>
+      <span>Grafiklerin üzerine gelerek nokta değerlerini inceleyebilirsin</span>
+    </footer>
+  </div>
+
+  <script>
+    const BASE = { N: 8841823, D: 384, W: 8, C: 1024, p: 64, k: 10, o: 15 };
+    const C_COEFF = BASE.C / Math.sqrt(BASE.N);
+    const TOTAL_PAIRS = 34900;
+    const IVF_COV0 = 0.9613;
+
+    // Exact measured MS MARCO h_m (3,490 queries x top-10, W=8, o=15x)
+    const HM_O15 = [1439, 383, 815, 1313, 1791, 2350, 3384, 4964, 18461];
+    const WORST_O15_F = [95.88, 95.72, 95.47, 95.06, 94.37, 93.02, 89.95, 80.75];
+
+    // Real measured 8.84M MS MARCO half-cluster failure (f = W/2) across W = 2..64 (Q=200, nprobe=64, D=384)
+    const FAULT_W_DATA = {
+      2:  { d: 192, doc: 50.0, ivf: 48.18, dim: 96.28, dim_worst: 96.25, dim_best: 96.30, dim50: 96.35 },
+      4:  { d: 96,  doc: 50.0, ivf: 48.18, dim: 96.11, dim_worst: 96.00, dim_best: 96.20, dim50: 96.32 },
+      8:  { d: 48,  doc: 50.0, ivf: 48.18, dim: 94.88, dim_worst: 94.40, dim_best: 95.30, dim50: 96.06 },
+      16: { d: 24,  doc: 50.0, ivf: 48.18, dim: 90.71, dim_worst: 89.25, dim_best: 92.10, dim50: 94.27 },
+      32: { d: 12,  doc: 50.0, ivf: 48.18, dim: 77.59, dim_worst: 75.15, dim_best: 79.85, dim50: 89.15 },
+      64: { d: 6,   doc: 50.0, ivf: 48.18, dim: 51.15, dim_worst: 48.30, dim_best: 54.30, dim50: 74.76 },
+    };
+
+    // Real measured GCP p50 latencies (W = 1, 2, 4, 8)
+    const GCP_LAT_W = [
+      { x: 1, key: 'doc', y: 1398.8 }, { x: 2, key: 'doc', y: 666.0 }, { x: 4, key: 'doc', y: 350.3 }, { x: 8, key: 'doc', y: 180.9 },
+      { x: 1, key: 'ivf', y: 88.3 },   { x: 2, key: 'ivf', y: 50.4 },  { x: 4, key: 'ivf', y: 30.8 },  { x: 8, key: 'ivf', y: 18.6 },
+      { x: 1, key: 'dim', y: 89.9 },   { x: 2, key: 'dim', y: 47.6 },  { x: 4, key: 'dim', y: 26.7 },  { x: 8, key: 'dim', y: 17.3 },
+    ];
+
+    const SERIES = [
+      { key: 'doc', name: 'Doc', varName: '--chart-1' },
+      { key: 'ivf', name: 'IVF', varName: '--chart-2' },
+      { key: 'dim', name: 'Dim', varName: '--chart-4' },
+    ];
+
+    const emaxCache = new Map();
+    function expectedMaxBins(p, W) {
+      if (W <= 1) return p;
+      const key = p * 1000 + W;
+      if (emaxCache.has(key)) return emaxCache.get(key);
+      const lam = p / W;
+      let cdf = 0, term = Math.exp(-lam), emax = 0;
+      for (let m = 0; m < p + 60; m++) {
+        cdf = Math.min(1, cdf + term);
+        const tail = 1 - Math.pow(cdf, W);
+        emax += tail;
+        term *= lam / (m + 1);
+        if (tail < 1e-11 && m > lam) break;
+      }
+      const res = Math.min(p, Math.max(Math.ceil(p / W), emax));
+      emaxCache.set(key, res);
+      return res;
+    }
+
+    function activeWorkers(W, p) {
+      return W * (1 - Math.pow(1 - 1 / W, p));
+    }
+
+    function nCr(n, r) {
+      if (r < 0 || r > n) return 0;
+      if (r === 0 || r === n) return 1;
+      let res = 1;
+      for (let i = 1; i <= Math.min(r, n - r); i++) res = (res * (n - i + 1)) / i;
+      return res;
+    }
+
+    function clustersForN(N) {
+      return C_COEFF * Math.sqrt(N);
+    }
+
+    function dimCovF(f) {
+      let lost = 0;
+      for (let m = 0; m <= 8; m++) {
+        if (m <= f) lost += (HM_O15[m] / TOTAL_PAIRS) * (nCr(f, m) / nCr(8, m));
+      }
+      return (1 - lost) * 100;
+    }
+
+    // Formatters
+    function fmtMAC(v) {
+      if (v >= 1e9) return (v / 1e9).toFixed(2) + 'G';
+      if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+      if (v >= 1e3) return (v / 1e3).toFixed(0) + 'K';
+      return Math.round(v).toString();
+    }
+    function fmtRho(v) { return v.toFixed(2) + '×'; }
+    function fmtMs(v) {
+      if (v >= 1000) return (v / 1000).toFixed(2) + 's';
+      if (v >= 100) return Math.round(v) + 'ms';
+      return v.toFixed(1) + 'ms';
+    }
+    function fmtPct(v) { return v.toFixed(1) + '%'; }
+    function fmtNShort(log10N) {
+      const n = Math.pow(10, log10N);
+      if (n >= 1e9) return (n / 1e9).toFixed(0) + 'B';
+      if (n >= 1e6) return (n / 1e6).toFixed(n < 1e7 ? 1 : 0).replace(/\.0$/, '') + 'M';
+      return (n / 1e3).toFixed(0) + 'K';
+    }
+
+    // Evaluators
+    function evalCompute(p) {
+      const C = clustersForN(p.N);
+      const S = p.N * (p.p / C);
+      const dpc = S / p.p;
+      return {
+        doc: (p.N / p.W) * p.D,
+        ivf: expectedMaxBins(p.p, p.W) * dpc * p.D,
+        ivf_best: Math.ceil(p.p / p.W) * dpc * p.D,
+        ivf_worst: p.p * dpc * p.D,
+        dim: S * (p.D / p.W),
+      };
+    }
+
+    function evalRho(p) {
+      const avg = p.p / p.W;
+      return {
+        doc: 1.0,
+        ivf: expectedMaxBins(p.p, p.W) / avg,
+        ivf_best: Math.ceil(p.p / p.W) / avg,
+        ivf_worst: p.p / avg,
+        dim: 1.0,
+      };
+    }
+
+    function evalLatency(p) {
+      const C = clustersForN(p.N);
+      const S = p.N * (p.p / C);
+      const dpc = S / p.p;
+      const L = p.o * p.k;
+
+      const tMac = 0.400 / 1e6;
+      const tDoc = 8.0 / 1e6;
+      const tNetB = 0.000040;
+      const rtt = p.W <= 1 ? 0.0 : 0.65;
+      const routeIvf = 0.17 * ((C * p.D) / (1024 * 384));
+
+      const docDocs = p.N / p.W;
+      const docBytes = 4 * p.W * p.D + 8 * p.W * p.k;
+      const docMerge = 0.00020 * (p.W + p.k * Math.log2(Math.max(1, p.W)));
+      const docLat = docDocs * (p.D * tMac + tDoc) + rtt + docBytes * tNetB + docMerge;
+
+      const ivfFor = (cCount, A) => {
+        const docs = cCount * dpc;
+        const bytes = 4 * A * p.D + 2 * A + 2 * p.p + 8 * A * p.k;
+        const merge = 0.00020 * (A + p.k * Math.log2(Math.max(1, A)));
+        return routeIvf + docs * (p.D * tMac + tDoc) + rtt + bytes * tNetB + merge;
+      };
+      const ivfBest = ivfFor(Math.ceil(p.p / p.W), Math.min(p.W, p.p));
+      const ivfExp = ivfFor(expectedMaxBins(p.p, p.W), activeWorkers(p.W, p.p));
+      const ivfWorst = ivfFor(p.p, 1);
+
+      const dimBytes = 4 * p.D + 2 * p.W * p.p + 8 * p.W * L;
+      const dimHeap = 0.00020 * L * Math.log2(Math.max(2, L));
+      const dimMerge = 0.00022 * (p.W * L);
+      const dimLat = routeIvf + S * (p.D / p.W) * tMac + S * tDoc + dimHeap + rtt + dimBytes * tNetB + dimMerge;
+
+      return {
+        doc: docLat,
+        ivf: ivfExp,
+        ivf_best: Math.min(ivfBest, ivfExp),
+        ivf_worst: Math.max(ivfWorst, ivfExp),
+        dim: dimLat,
+      };
+    }
+
+    function evalFaultF(f) {
+      const surv = (1 - f / 8) * 100;
+      return {
+        doc: surv,
+        ivf: surv * IVF_COV0,
+        dim: dimCovF(f),
+        dim_worst_only: WORST_O15_F[f],
+      };
+    }
+
+    function evalFaultW(log2W) {
+      return FAULT_W_DATA[Math.round(Math.pow(2, log2W))];
+    }
+
+    // Final 6 plots (3×2)
+    const PLOTS = [
+      {
+        id: 'compute_W',
+        num: '1',
+        title: 'Compute vs Worker (W)',
+        subtitle: 'Log Y · N=8.84M (C=1024), D=384, p=64',
+        formula: 'Doc: ND/W · IVF: ρp√N·D/W · Dim: p√N·D/W',
+        logY: true,
+        xs: Array.from({ length: 64 }, (_, i) => i + 1),
+        ticks: [1, 8, 16, 32, 48, 64],
+        baseX: 8,
+        fmtX: x => `W = ${x}`,
+        fmtTickX: x => String(x),
+        fmtY: fmtMAC,
+        evalAt: x => evalCompute({ ...BASE, W: x }),
+      },
+      {
+        id: 'compute_N',
+        num: '2',
+        title: 'Compute vs Korpus (N)',
+        subtitle: 'Log-Log · C = 0.344√N · W=8, D=384, p=64',
+        formula: 'Doc: O(N) · IVF & Dim: O(√N)',
+        logY: true,
+        xs: Array.from({ length: 41 }, (_, i) => 6 + i * 0.05),
+        ticks: [6, 6.5, 7, 7.5, 8],
+        baseX: Math.log10(BASE.N),
+        fmtX: x => `N = ${fmtNShort(x)} (C≈${Math.round(clustersForN(Math.pow(10, x)))})`,
+        fmtTickX: x => fmtNShort(x),
+        fmtY: fmtMAC,
+        evalAt: x => evalCompute({ ...BASE, N: Math.pow(10, x) }),
+      },
+      {
+        id: 'rho_W',
+        num: '3',
+        title: 'Load Balance (ρ) vs Worker (W)',
+        subtitle: 'Log2 Y · p=64 · Doc & Dim sabit 1.00×',
+        formula: 'Doc & Dim: ρ = 1 · IVF: W·E[max p_w]/p',
+        log2Y: true,
+        xs: Array.from({ length: 64 }, (_, i) => i + 1),
+        ticks: [1, 8, 16, 32, 48, 64],
+        baseX: 8,
+        fmtX: x => `W = ${x}`,
+        fmtTickX: x => String(x),
+        fmtY: fmtRho,
+        evalAt: x => evalRho({ ...BASE, W: x }),
+      },
+      {
+        id: 'lat_W',
+        num: '4',
+        title: 'E2E Latency vs Worker (W)',
+        subtitle: 'Log Y · Gerçek GCP noktaları (W=1,2,4,8) + IVF bandı',
+        formula: 'T = T_route + T_scan + T_net + T_merge',
+        logY: true,
+        xs: Array.from({ length: 64 }, (_, i) => i + 1),
+        ticks: [1, 8, 16, 32, 48, 64],
+        baseX: 8,
+        gcpPoints: GCP_LAT_W,
+        fmtX: x => `W = ${x}`,
+        fmtTickX: x => String(x),
+        fmtY: fmtMs,
+        evalAt: x => evalLatency({ ...BASE, W: x }),
+      },
+      {
+        id: 'fault_f',
+        num: '5',
+        title: 'Fault Tolerance vs Çöken (f)',
+        subtitle: 'W=8, o=15× · Gerçek MS MARCO (3.490 sorgu)',
+        formula: 'Doc/IVF: 1−f/W · Dim: 1−Σ h_m C(f,m)/C(W,m)',
+        logY: false,
+        yMin: 0,
+        yMax: 105,
+        discrete: true,
+        xs: [0, 1, 2, 3, 4, 5, 6, 7],
+        ticks: [0, 1, 2, 3, 4, 5, 6, 7],
+        baseX: 4,
+        fmtX: x => `f = ${x} / 8`,
+        fmtTickX: x => String(x),
+        fmtY: fmtPct,
+        evalAt: x => evalFaultF(x),
+      },
+      {
+        id: 'lat_D',
+        num: '6',
+        title: 'E2E Latency vs Embedding Boyutu (D)',
+        subtitle: 'Log Y · W=8, o=15× · Modern LLM (1536–3072d) ölçeği',
+        formula: 'D büyüdükçe O(S) tabanı silinir · Dim IVF’yi açar',
+        logY: true,
+        xs: Array.from({ length: 47 }, (_, i) => 128 + i * 64),
+        ticks: [128, 384, 768, 1536, 2304, 3072],
+        baseX: 384,
+        extraRef: { x: 1536, label: '1536d' },
+        gcpPoints: [
+          { x: 384, key: 'doc', y: 180.9 },
+          { x: 384, key: 'ivf', y: 18.6 },
+          { x: 384, key: 'dim', y: 17.3 },
+        ],
+        fmtX: x => `D = ${x}`,
+        fmtTickX: x => String(x),
+        fmtY: fmtMs,
+        evalAt: x => evalLatency({ ...BASE, D: x }),
+      },
+    ];
+
+    const chartInstances = [];
+    const gridEl = document.getElementById('grid');
+
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    PLOTS.forEach(p => {
+      const card = document.createElement('section');
+      card.className = 'rounded-xl bg-[var(--card)] border border-[var(--border)] p-4 flex flex-col gap-2.5 min-w-0';
+      card.innerHTML = `
+        <div class="space-y-1 min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="inline-flex items-center justify-center w-5 h-5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] font-mono text-xs font-semibold shrink-0">${p.num}</span>
+            <h2 class="text-sm font-semibold text-[var(--foreground)] truncate">${p.title}</h2>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)]">${p.subtitle}</div>
+          <div class="text-xs font-mono text-[var(--foreground)] px-2 py-1 rounded bg-[var(--background)] border border-[var(--card-border)] truncate">${p.formula}</div>
+        </div>
+        <div id="wrap-${p.id}" class="w-full relative select-none" style="height: 215px;">
+          <canvas id="cv-${p.id}" class="w-full h-full block cursor-crosshair"></canvas>
+        </div>
+        <div id="ro-${p.id}" class="pt-2 border-t border-[var(--card-border)] flex flex-col gap-1 text-xs font-mono tabular-nums"></div>
+      `;
+      gridEl.appendChild(card);
+
+      const inst = {
+        cfg: p,
+        wrap: document.getElementById(`wrap-${p.id}`),
+        canvas: document.getElementById(`cv-${p.id}`),
+        readout: document.getElementById(`ro-${p.id}`),
+        hoverIdx: null,
+        geom: null,
+        data: p.xs.map(x => ({ x, ...p.evalAt(x) })),
+      };
+      attachEvents(inst);
+      chartInstances.push(inst);
+    });
+
+    function drawChart(inst) {
+      const { cfg, wrap, canvas, data } = inst;
+      const rect = wrap.getBoundingClientRect();
+      if (rect.width <= 0) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const Wpx = Math.max(220, Math.floor(rect.width));
+      const Hpx = Math.floor(rect.height);
+      canvas.width = Wpx * dpr;
+      canvas.height = Hpx * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const pad = { left: 54, right: 12, top: 12, bottom: 30 };
+      const pw = Wpx - pad.left - pad.right;
+      const ph = Hpx - pad.top - pad.bottom;
+      inst.geom = { ...pad, pw, ph, Wpx, Hpx };
+
+      const fg = cssVar('--foreground');
+      const muted = cssVar('--muted-foreground');
+      const border = cssVar('--card-border');
+      const bg = cssVar('--card');
+      const colors = {
+        doc: cssVar('--chart-1'),
+        ivf: cssVar('--chart-2'),
+        dim: cssVar('--chart-4'),
+      };
+
+      ctx.clearRect(0, 0, Wpx, Hpx);
+      ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
+
+      const xMin = cfg.xs[0];
+      const xMax = cfg.xs[cfg.xs.length - 1];
+      const xToPx = x => pad.left + ((x - xMin) / (xMax - xMin)) * pw;
+
+      let allY = [];
+      data.forEach(d => {
+        allY.push(d.doc, d.ivf, d.dim);
+        if (d.ivf_best !== undefined) allY.push(d.ivf_best);
+        if (d.ivf_worst !== undefined) allY.push(d.ivf_worst);
+        if (d.dim_best !== undefined) allY.push(d.dim_best);
+        if (d.dim_worst !== undefined) allY.push(d.dim_worst);
+      });
+
+      let yToPx, yTicks = [];
+      if (cfg.log2Y) {
+        const minP = 0;
+        const maxP = Math.max(3, Math.ceil(Math.log2(Math.max(2, Math.max(...allY) * 1.1))));
+        yToPx = v => pad.top + ph - ((Math.log2(Math.max(1, v)) - minP) / (maxP - minP)) * ph;
+        for (let p2 = minP; p2 <= maxP; p2++) {
+          if (maxP <= 4 || p2 % 2 === 0 || p2 === maxP) yTicks.push(Math.pow(2, p2));
+        }
+      } else if (cfg.logY) {
+        const minLog = Math.floor(Math.log10(Math.max(1e-3, Math.min(...allY) * 0.85)));
+        const maxLog = Math.ceil(Math.log10(Math.max(1, Math.max(...allY) * 1.15)));
+        const span = Math.max(1, maxLog - minLog);
+        yToPx = v => pad.top + ph - ((Math.log10(Math.max(1e-3, v)) - minLog) / span) * ph;
+        for (let e = minLog; e <= maxLog; e++) yTicks.push(Math.pow(10, e));
+        if (yTicks.length > 5) {
+          const step = Math.ceil(yTicks.length / 4);
+          yTicks = yTicks.filter((_, idx) => idx % step === 0 || idx === yTicks.length - 1);
+        }
+      } else {
+        const rawMin = cfg.yMin !== undefined ? cfg.yMin : Math.min(...allY);
+        const rawMax = cfg.yMax !== undefined ? cfg.yMax : Math.max(...allY) * 1.12;
+        const span = Math.max(1e-6, rawMax - rawMin);
+        yToPx = v => pad.top + ph - ((v - rawMin) / span) * ph;
+        for (let i = 0; i <= 4; i++) yTicks.push(rawMin + (span * i) / 4);
+      }
+
+      // Y gridlines
+      yTicks.forEach((v, idx) => {
+        const y = yToPx(v);
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1;
+        ctx.setLineDash(idx === 0 ? [] : [2, 3]);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(pad.left + pw, y);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = muted;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(cfg.fmtY(v), pad.left - 6, y);
+      });
+
+      // X ticks
+      cfg.ticks.forEach(tx => {
+        const x = xToPx(tx);
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x, pad.top);
+        ctx.lineTo(x, pad.top + ph);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = muted;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(cfg.fmtTickX(tx), x, pad.top + ph + 7);
+      });
+
+      // Baseline vertical dashed line
+      const bx = xToPx(cfg.baseX);
+      ctx.strokeStyle = muted;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(bx, pad.top);
+      ctx.lineTo(bx, pad.top + ph);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Optional secondary marker (e.g., 1536d)
+      if (cfg.extraRef) {
+        const ex = xToPx(cfg.extraRef.x);
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(ex, pad.top);
+        ctx.lineTo(ex, pad.top + ph);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = muted;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(cfg.extraRef.label, ex, pad.top + 12);
+      }
+
+      // Shaded bands
+      function drawBand(color, lowKey, highKey) {
+        if (data[0][lowKey] === undefined || data[0][highKey] === undefined) return;
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.14;
+        ctx.beginPath();
+        data.forEach((d, idx) => {
+          const px = xToPx(d.x), py = yToPx(d[highKey]);
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        for (let idx = data.length - 1; idx >= 0; idx--) {
+          ctx.lineTo(xToPx(data[idx].x), yToPx(data[idx][lowKey]));
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([3, 3]);
+        for (const k of [lowKey, highKey]) {
+          ctx.beginPath();
+          data.forEach((d, idx) => {
+            const px = xToPx(d.x), py = yToPx(d[k]);
+            if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      drawBand(colors.ivf, 'ivf_best', 'ivf_worst');
+      drawBand(colors.dim, 'dim_worst', 'dim_best');
+
+      // Series lines
+      const overlapDocDim = cfg.id === 'rho_W';
+      SERIES.forEach(s => {
+        ctx.strokeStyle = colors[s.key];
+        ctx.lineWidth = s.key === 'dim' ? 2.6 : 2.0;
+        ctx.setLineDash(overlapDocDim && s.key === 'doc' ? [5, 4] : []);
+        ctx.beginPath();
+        data.forEach((d, idx) => {
+          const px = xToPx(d.x), py = yToPx(d[s.key]);
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (cfg.discrete) {
+          ctx.fillStyle = colors[s.key];
+          data.forEach(d => {
+            ctx.beginPath();
+            ctx.arc(xToPx(d.x), yToPx(d[s.key]), 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+      });
+
+      // Exact worst-subset line on fault_f
+      if (data[0].dim_worst_only !== undefined) {
+        ctx.save();
+        ctx.strokeStyle = colors.dim;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        data.forEach((d, idx) => {
+          const px = xToPx(d.x), py = yToPx(d.dim_worst_only);
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Dim 50x dashed line on fault_W
+      if (data[0].dim50 !== undefined) {
+        ctx.save();
+        ctx.strokeStyle = colors.dim;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        data.forEach((d, idx) => {
+          const px = xToPx(d.x), py = yToPx(d.dim50);
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = colors.dim;
+        data.forEach(d => {
+          ctx.beginPath();
+          ctx.arc(xToPx(d.x), yToPx(d.dim50), 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      }
+
+      // Real GCP dots on lat_W
+      if (cfg.gcpPoints) {
+        cfg.gcpPoints.forEach(gp => {
+          ctx.save();
+          ctx.fillStyle = bg;
+          ctx.strokeStyle = colors[gp.key];
+          ctx.lineWidth = 2.1;
+          ctx.beginPath();
+          ctx.arc(xToPx(gp.x), yToPx(gp.y), 4.0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
+      // Active point
+      let activeIdx = inst.hoverIdx;
+      if (activeIdx === null) {
+        let best = 0, bestDist = Infinity;
+        data.forEach((d, idx) => {
+          const dist = Math.abs(d.x - cfg.baseX);
+          if (dist < bestDist) { bestDist = dist; best = idx; }
+        });
+        activeIdx = best;
+      }
+      const pt = data[activeIdx];
+      const hx = xToPx(pt.x);
+
+      if (inst.hoverIdx !== null) {
+        ctx.strokeStyle = fg;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath();
+        ctx.moveTo(hx, pad.top);
+        ctx.lineTo(hx, pad.top + ph);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      SERIES.forEach(s => {
+        ctx.fillStyle = colors[s.key];
+        ctx.beginPath();
+        ctx.arc(hx, yToPx(pt[s.key]), 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = bg;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      });
+
+      const tag = inst.hoverIdx === null ? 'GCP' : 'Seçili';
+      const ivfBand = (pt.ivf_best !== undefined && Math.abs(pt.ivf_worst - pt.ivf_best) > 1e-4)
+        ? ` <span class="text-[var(--muted-foreground)]">[${cfg.fmtY(pt.ivf_best)}–${cfg.fmtY(pt.ivf_worst)}]</span>` : '';
+      const dimExtra = (pt.dim_worst !== undefined && Math.abs(pt.dim_best - pt.dim_worst) > 0.05)
+        ? ` <span class="text-[var(--muted-foreground)]">[${cfg.fmtY(pt.dim_worst)}–${cfg.fmtY(pt.dim_best)}]</span>`
+        : (pt.dim_worst_only !== undefined ? ` <span class="text-[var(--muted-foreground)]">(min ${cfg.fmtY(pt.dim_worst_only)})</span>` : '');
+      const dim50Txt = pt.dim50 !== undefined
+        ? ` · <span style="color:var(--chart-4)">50× ${cfg.fmtY(pt.dim50)}</span>` : '';
+
+      inst.readout.innerHTML = `
+        <div class="text-[var(--muted-foreground)]">${tag}: <strong class="text-[var(--foreground)]">${cfg.fmtX(pt.x)}</strong></div>
+        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+          <span><span style="color:var(--chart-1)">Doc</span> ${cfg.fmtY(pt.doc)}</span>
+          <span><span style="color:var(--chart-2)">IVF</span> ${cfg.fmtY(pt.ivf)}${ivfBand}</span>
+          <span><span style="color:var(--chart-4)">Dim</span> ${cfg.fmtY(pt.dim)}${dimExtra}${dim50Txt}</span>
+        </div>
+      `;
+    }
+
+    function attachEvents(inst) {
+      const { canvas, cfg, data } = inst;
+      function onMove(clientX) {
+        if (!inst.geom) return;
+        const rect = canvas.getBoundingClientRect();
+        const { left, pw } = inst.geom;
+        const t = Math.max(0, Math.min(1, (clientX - rect.left - left) / pw));
+        const xVal = cfg.xs[0] + t * (cfg.xs[cfg.xs.length - 1] - cfg.xs[0]);
+        let best = 0, bestDist = Infinity;
+        data.forEach((d, idx) => {
+          const dist = Math.abs(d.x - xVal);
+          if (dist < bestDist) { bestDist = dist; best = idx; }
+        });
+        if (inst.hoverIdx !== best) {
+          inst.hoverIdx = best;
+          drawChart(inst);
+        }
+      }
+      canvas.addEventListener('mousemove', e => onMove(e.clientX));
+      canvas.addEventListener('touchmove', e => {
+        if (e.touches.length) onMove(e.touches[0].clientX);
+      }, { passive: true });
+      canvas.addEventListener('mouseleave', () => {
+        inst.hoverIdx = null;
+        drawChart(inst);
+      });
+    }
+
+    function drawAll() {
+      chartInstances.forEach(drawChart);
+    }
+
+    window.addEventListener('resize', drawAll);
+    window.addEventListener('themechange', drawAll);
+    requestAnimationFrame(drawAll);
+  </script>
+</body>
+</html>
