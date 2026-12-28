@@ -1,0 +1,64 @@
+{
+  "description": "Exact 3,490-query MS MARCO distance_censored merge evaluation (W=8, nprobe=64, dropped=[0,1,2,3]) matching results/gcp-round2/dim_fault_full.jsonl bit-for-bit on 15x and 100x.",
+  "queries": 3490,
+  "workers": 8,
+  "probes": 64,
+  "dropped": [0, 1, 2, 3],
+  "results": [
+    {
+      "oversampling": 1.0,
+      "limit": 10,
+      "coverage": 0.7711,
+      "overlap_at_10": 0.5928,
+      "overlap_at_1": 0.6713,
+      "recall_at_10": 0.4799,
+      "mrr_at_10": 0.2640,
+      "ndcg_at_10": 0.3132,
+      "map_at_10": 0.2590
+    },
+    {
+      "oversampling": 15.0,
+      "limit": 150,
+      "coverage": 0.9446,
+      "overlap_at_10": 0.7291,
+      "overlap_at_1": 0.7152,
+      "recall_at_10": 0.5171,
+      "mrr_at_10": 0.2772,
+      "ndcg_at_10": 0.3321,
+      "map_at_10": 0.2723
+    },
+    {
+      "oversampling": 16.4,
+      "limit": 164,
+      "coverage": 0.9460,
+      "overlap_at_10": 0.7314,
+      "overlap_at_1": 0.7143,
+      "recall_at_10": 0.5189,
+      "mrr_at_10": 0.2775,
+      "ndcg_at_10": 0.3326,
+      "map_at_10": 0.2725
+    },
+    {
+      "oversampling": 50.0,
+      "limit": 500,
+      "coverage": 0.9571,
+      "overlap_at_10": 0.7468,
+      "overlap_at_1": 0.7146,
+      "recall_at_10": 0.5210,
+      "mrr_at_10": 0.2790,
+      "ndcg_at_10": 0.3344,
+      "map_at_10": 0.2741
+    },
+    {
+      "oversampling": 100.0,
+      "limit": 1000,
+      "coverage": 0.9599,
+      "overlap_at_10": 0.7542,
+      "overlap_at_1": 0.7158,
+      "recall_at_10": 0.5235,
+      "mrr_at_10": 0.2787,
+      "ndcg_at_10": 0.3347,
+      "map_at_10": 0.2737
+    }
+  ]
+}
