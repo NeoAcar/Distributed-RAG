@@ -1,6 +1,3 @@
-% YZV411E Big Data Analytics -- final project report (IEEE conference template, 4 pages).
-% Build: tectonic final_report.tex   (or: pdflatex final_report && pdflatex final_report)
-% Every number below comes from the files under results/ (see README.md).
 \documentclass[conference]{IEEEtran}
 \IEEEoverridecommandlockouts
 \usepackage{cite}
@@ -15,369 +12,199 @@
 
 \begin{document}
 
-\title{Distributed IVF-Flat Retrieval for RAG:\\
-Spark-Built Index Construction and Multi-Node Serving over 8.8M Passages}
+\title{Distributed Vector Retrieval for RAG}
 
 \author{
+\IEEEauthorblockN{Mehmet Emin Acar}
+\IEEEauthorblockA{150220316\\Istanbul Technical University}
+\and
 \IEEEauthorblockN{\"Omer Faruk San}
 \IEEEauthorblockA{150220307\\Istanbul Technical University}
 \and
 \IEEEauthorblockN{Mustafa Kerem Bulut}
 \IEEEauthorblockA{150220303\\Istanbul Technical University}
-\and
-\IEEEauthorblockN{Mehmet Emin Acar}
-\IEEEauthorblockA{150220316\\Istanbul Technical University}
 }
 
 \maketitle
-
 \begin{abstract}
-Retrieval-augmented generation (RAG) needs to find the passages closest to a query among millions of vectors.
-We index all 8,841,823 MS MARCO passages with an inverted-file (IVF-Flat) index whose 1,024 coarse centroids are
-trained with Spark MLlib and whose list assignment runs as distributed Spark tasks. On Google Compute Engine with one
-coordinator and up to eight worker VMs, centroid fitting is 3.14$\times$ and assignment 5.53$\times$ faster on eight
-workers than on one VM. A Rust serving layer splits whole lists across workers and merges per-worker top-10 results.
-With 64 probes the index scans 6.5\% of the corpus, recovers 97.0\% of the exact top-10 neighbors, and eight workers
-answer in 23.78\,ms at p95, 4.2$\times$ faster than single-machine search. All 3,456 distributed query/probe
-combinations returned exactly the same ranked IDs as direct search.
+A retrieval system can hold its entire collection in memory and still struggle to answer a single query quickly. An exhaustive search over our 8.84 million MS MARCO passage vectors reads 13.58 GB per query and takes 1.32 seconds on one worker. We investigate how the choice of partition affects latency, retrieval quality, load balance, and tolerance to worker loss. Splitting documents across eight workers reduces median latency to 181 ms. Searching selected clusters reduces it further to about 15 ms, but the busiest worker scans 54\% more rows than the average worker. We therefore divide each vector across workers and combine partial scores at a coordinator. With four workers unavailable and no replicas, this layout retains 52.4\% Recall@10, compared with 30.0\% for cluster partitioning. Its main cost is the number of partial scores needed to recover a reliable ranking.
 \end{abstract}
 
 \begin{IEEEkeywords}
-vector search, IVF, Apache Spark, k-means, retrieval-augmented generation, distributed systems
+distributed retrieval, vector search, load balancing, fault tolerance, Apache Spark
 \end{IEEEkeywords}
 
 \section{Introduction}
-A RAG system answers a question by retrieving supporting passages and passing them to a language model~\cite{rag}.
-Scoring a 384-dimensional query against 8.8M vectors means reading 13.58\,GB per query. Two remedies are
-complementary: an IVF index clusters the vectors and scans only the lists nearest to the query~\cite{pq,faiss}, and
-parallelism splits whatever remains across machines. Industrial systems separate the offline index build from online
-serving~\cite{databricks}. We reproduce this split at course scale and measure both halves on a real multi-node cluster.
+Consider a user asking how to reset a password. A retrieval-augmented generation (RAG) system first needs to find the instructions that apply to the user's account. If the relevant passage never reaches the generator, the answer may omit a required step. This makes retrieval quality important even when the user only sees the generated answer~\cite{rag}. We study the retrieval stage, from an encoded query to a ranked list of ten passage IDs.
 
-Our contributions are: (i) a Spark pipeline that audits the corpus, trains IVF centroids with MLlib and assigns all
-8.84M rows in parallel tasks, measured on 1, 2, 4 and 8 worker VMs; (ii) a distributed IVF-Flat server with a proof
-that ten results per worker suffice, and bit-exact agreement with single-machine search; (iii) a placement ablation
-showing that balancing stored rows does not by itself balance per-query work; (iv) an end-to-end RAG demonstration.
-Following the proposal feedback, the multi-node run is the main experiment, FAISS \texttt{IndexIVFFlat} is a
-baseline, and all data and papers are linked in the references.
+Why distribute this search if the vectors fit on one machine? With $N=8{,}841{,}823$ passages and $D=384$ coordinates, a full scan evaluates roughly 3.4 billion coordinate products per query. A server handling ten independent full scans per second would need to read about 136 GB of vector data per second without reuse across queries. Adding memory capacity alone does little to reduce this demand. A single server also leaves the entire collection unavailable during an outage.
 
-\section{Related Work}
-IVF with product quantization was introduced by J\'egou et al.~\cite{pq}; FAISS provides IVF-Flat, IVF-PQ and
-HNSW~\cite{faiss,faisslib,hnsw}. SPANN keeps cluster lists on disk and loads only the probed ones~\cite{spann}.
-Spark MLlib provides distributed k-means with k-means$||$ or random initialization~\cite{mllib,kmeanspar}.
-Databricks builds billion-scale indexes in Spark and serves them separately~\cite{databricks}. Our work combines
-an MLlib-trained IVF with whole-list sharding and studies how list placement affects tail latency.
+Our question is \emph{what should each worker own?} Assigning each worker an equal share of documents spreads the cost of a full scan. Grouping similar documents lets us skip much of the collection, but popular groups can concentrate work on a few machines. Both layouts make a passage accessible through a single owner. We explore a third layout in which every worker holds part of every passage vector. This changes the consequence of a lost worker and introduces a new problem. How can the coordinator rank passages when it receives only some of their scores?\footnote{For an animated explanation of the three partitioning strategies, see \url{https://youtu.be/ZE_1vnnGMp4}.}
 
-\section{Data and Embeddings}
-\textbf{Corpus.} We use BEIR/MS~MARCO~\cite{beir,msmarco}: 8,841,823 English passages (1.63\,GB Parquet) and the
-development relevance labels. A Spark audit on two worker hosts processed 82,665 rows/s (107\,s including 3\,s
-startup) and found no missing IDs, no blank texts and no repeated IDs; 162 passages repeat another passage's text
-and are kept because labels refer to IDs. Passages average 56.3 words (median 50, maximum 362), so no further
-chunking is needed.
+\section{Background and Data}
+\subsection{Related work}
+Inverted file (IVF) indexes group vectors around centroids and restrict each query to nearby lists. IVF-Flat stores full vectors within each list, so the search scores every selected vector at its original precision~\cite{faisslib}. Product quantization offers a separate way to reduce storage by compressing subvectors~\cite{pq}. We keep float32 coordinates throughout to isolate the effect of data placement. Our comparison uses the same lists and probes for both approximate layouts. This lets us measure how much ranking quality is lost when workers return partial scores.
 
-\textbf{Embeddings.} We encode passages with all-MiniLM-L6-v2~\cite{sbert,minilm} (128 tokens, FP16 inference,
-float32 output, unit-normalized, so cosine equals dot product). A laptop GPU encoded 5,865,472 rows (66.3\%); the
-remaining 2,976,351 rows were encoded through the OpenRouter endpoint of the same model for US\$1.12. On 2,560
-overlapping passages the minimum cosine similarity between the two paths was 0.9999994. All 270 blocks of 32,768
-rows were checked for row count, finite values and unit norm, and the cloud copy matched the SHA-256 of the
-original vector stream.
+\subsection{Corpus, encoding, and memory}
+We use the BEIR release of MS MARCO and its development relevance judgments~\cite{beir,msmarco}. A Spark audit found no missing IDs, duplicate IDs, or blank passages. We retained 162 repeated texts because relevance judgments refer to passage IDs. The 1.63 GB Parquet corpus occupied 3.3 GB of resident memory after loading, with a peak of 5.9 GB.
 
-\textbf{Memory.} Table~\ref{tab:ram} lists the measured memory footprint. The vectors alone (13.58\,GB) exceed a
-16\,GB laptop's usable RAM once the OS and model are loaded, which motivates block-streaming builds and sharded
-serving.
+We encoded passages with all-MiniLM-L6-v2~\cite{sbert,minilm} using a 128-token limit and normalized each embedding to unit length. A local GPU encoded 5,865,472 passages and a hosted endpoint encoded the rest. On 2,560 passages encoded both ways, the minimum cosine similarity was 0.9999994. We checked all 270 blocks for row counts, finite values, and unit norms. Storing the resulting matrix takes $4ND$ bytes. Processing it in blocks avoids keeping a second full copy in memory during construction.
+
+\section{Distributed Index Construction}
+Building an IVF index involves fitting centroids on a sample and assigning the entire corpus to lists. We measured how each stage scales as we add workers.
+
+We trained Euclidean K-Means with Apache Spark 3.5.5 MLlib~\cite{mllib} on a fixed uniform sample of 131,072 vectors (seed 411). We used 1,024 centroids, 32 cached partitions, and 12 iterations. Each iteration assigns sample vectors to centroids and combines sums and counts to update their locations. For full assignment, Spark scheduled 270 block tasks. A single-threaded Rust kernel scored each block against the centroids and returned one 16-bit list ID per passage.
 
 \begin{table}[t]
-\caption{Data size and measured memory}
-\label{tab:ram}
+\caption{Elapsed time for the two Spark stages on a fixed dataset. }
+\label{build}
 \centering
-\small
-\begin{tabular}{@{}lr@{}}
+\begin{tabular}{lrrrr}
 \toprule
-Item & Size \\
+Workers & 1 & 2 & 4 & 8\\
 \midrule
-Corpus text, Parquet on disk & 1.63 GB \\
-Corpus text in RAM, resident / peak & 3.3 / 5.9 GB \\
-Float32 vectors, $8.84\text{M}\times384\times4$\,B & 13.58 GB \\
-Spark audit driver, peak RSS & 572 MB \\
-Streaming Rust build (laptop), peak RSS & 258 MB \\
-Compact IVF index (offsets, positions) & 19.8 MB \\
-Vectors per worker, 8 balanced shards & 1.70 GB \\
+Fit sample (s) &206.84&109.44&69.22&65.81\\
+Assign corpus (s)&163.76&90.22&50.07&29.64\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Method}
-\subsection{Index construction in Spark}
-\textbf{Training.} Lloyd iterations over all 8.84M rows with $k{=}1{,}024$ would cost $\approx3.5{\times}10^{12}$
-multiply-adds each. Following FAISS practice (128--256 points per centroid), we train on a fixed uniform sample of
-131,072 rows (seed 411, SHA-256 recorded). MLlib k-means uses Euclidean distance, random initialization, the block
-solver, 32 cached partitions and 12 iterations. On unit vectors Euclidean ranking equals cosine ranking.
+Table~\ref{build} shows why these stages scale differently. Eight workers cut assignment time by a factor of 5.53 and training time by a factor of 3.14. Doubling the worker count from four to eight saved only 3.41 seconds in training. Each worker then had less local work between synchronization steps. Assignment still saved over 20 seconds because each task could process its block independently.
 
-\textbf{Assignment.} Spark schedules one task per 32,768-row block (270 tasks). Each task reads its block from
-shared storage, computes the nearest centroid with a single-threaded Rust kernel (one matrix product per block) and
-returns 16-bit list IDs. During development, replacing MLlib's per-row \texttt{transform} with such a batched product
-made assignment 17$\times$ faster on 1M rows with identical labels. The driver checks every block and hashes the
-labels.
+For the serving experiments we used a separate index trained with spherical K-Means in Rust on the same sample. Spherical K-Means renormalizes centroids after each update, so the two builds can yield different lists. All online comparisons below use a common set of passage embeddings, and both IVF-based methods use the same spherical index. Spark timings measure the offline construction workload only.
 
-\textbf{Freezing.} The coordinator writes the vectors once in list order with an ID file and list offsets
-(105.65\,s). The result is immutable; every serving layout reads ranges of this file.
+\section{Three Ways to Partition the Search}
+\subsection{Document Split and exact top-$k$ retrieval}
+The coordinator sends the full query $q$ to all $W$ workers. Each worker scans approximately $N/W$ complete passage vectors, ranks them by dot product, and returns its best $k=10$ pairs of passage ID and score. The coordinator merges at most $Wk$ pairs. For any passage omitted locally, at least $k$ passages on that worker already rank ahead of it. With consistent tie breaking, the merged list is therefore exact.
 
-\subsection{Distributed serving}
-Each of $P$ workers owns a disjoint set of \emph{whole} lists and loads only those ranges into memory before timing
-starts. For a query, the coordinator ranks the 1,024 centroids, selects the $n_{\text{probe}}$ nearest, sends the
-query and the selected list IDs to their owners over persistent TCP, and merges the replies.
+This layout divides the work evenly, yet the cluster still reads all 13.58 GB for every query. To reduce aggregate work we need a way to exclude unlikely passages before scanning.
 
-\textbf{Ten results per worker suffice.} If a passage ranks below tenth on its own worker, at least ten scanned
-passages score higher, so it cannot be in the global top ten. Each worker therefore returns at most ten (ID, score)
-pairs, ties broken by smaller ID, and no corpus vector moves during a query.
+\subsection{IVF Split and selective routing}
+We assign whole lists to workers, processing lists from largest to smallest and placing each on the worker with the fewest assigned rows. The coordinator compares the query with all $C=1{,}024$ centroids and selects the nearest $p=64$. Only workers that own selected lists receive the query. Each scores its selected rows and returns its local top ten. The same merge proof applies within the selected lists. A true neighbor can be missed if its list was skipped.
 
-\textbf{Placement.} The default policy (\emph{balanced}) gives the largest remaining list to the least-loaded worker
-(longest-processing-time greedy). We compare it with round-robin (list ID mod $P$) and contiguous ranges of
-$1024/P$ list IDs.
+This distinction between storage and work matters in practice. The smallest and largest shards held 1,104,401 and 1,105,734 rows. Yet for a particular query several large selected lists can belong to the same worker. If $S_w$ counts rows scanned by worker $w$ and $S=\sum_w S_w$, we measure imbalance by
+\begin{equation}
+\rho=\frac{\max_w S_w}{S/W}.
+\end{equation}
+The coordinator must wait for the slowest response. Moreover, losing a worker removes every passage in its lists. Replication could restore those passages at additional storage cost. We instead examine what happens when ownership is divided within each vector.
 
-\subsection{Experimental setup}
-The cluster runs Debian 12 in us-central1-a: one e2-standard-8 coordinator (8 vCPU, 32\,GiB) and eight
-e2-highmem-2 workers (2 vCPU, 16\,GiB each) on a private subnet, with Spark 3.5.5 Standalone and Java 17. The
-one-machine Spark baseline is local mode with two threads on one worker VM. Search uses 64 held-out queries; each
-setting runs 4 warm-up and 64 serial measured requests. The timer covers routing, network, scoring and merging and
-excludes index loading and query encoding. Overlap@10 is the fraction of exact top-10 neighbors recovered;
-Recall@10 and MRR@10 use the human labels.
+
+\begin{table*}[t]
+\caption{Eight-worker retrieval. Quality metrics are percentages at rank ten. Latency is in ms. Ranges span two runs. Traffic is in decimal KB per query. The last column reports overlap with four workers unavailable in a separate test.}
+\label{main}
+\centering
+\begin{tabular}{lrrrrrrrrrr}
+\toprule
+Layout & Overlap & Recall & MRR & nDCG & MAP & Median & p95 & KB & Mean $\rho$ & Four down\\
+\midrule
+Document Split&100.0&56.5&30.2&36.3&29.8&180.9&270.4&12.93&1.00&48.7\\
+IVF Split&96.1&54.3&29.3&35.0&28.8&15.1--15.2&20.0--20.3&13.07&1.54&49.4\\
+Dimension Split $1\times$&70.9&51.0&28.6&33.7&28.1&15.1--15.4&17.1--17.3&3.20&1.00&59.3\\
+Dimension Split $16.4\times$&88.1&53.7&29.1&34.7&28.6&15.8--15.9&17.6--23.0&13.06&1.00&73.1\\
+Dimension Split $100\times$&92.6&54.0&29.2&34.9&28.8&17.6&21.0&66.56&1.00&75.4\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Dimension Split and partial scores}
+We keep the same selected lists and give every worker the same passage IDs. Each stores a disjoint block of $D/W=48$ coordinates per passage. We first apply the same orthogonal rotation to queries and passages to spread information across blocks while preserving dot products. Worker $w$ receives its query block $q_w$ and computes a partial score for each selected passage $x$,
+\begin{equation}
+s_w(x)=-\tfrac12\lVert q_w-x_w\rVert^2,\qquad
+\sum_w s_w(x)=q^\top x-1.
+\end{equation}
+The identity follows from unit normalization of the full vectors. Local block norms can vary, so local distance and local dot product can rank candidates differently. With all scores available the summed distances give the same ordering as cosine similarity over the selected lists.
+
+Every worker now performs the same number of coordinate operations. Sending all $S$ scores from every worker, however, would require millions of scores per query. Instead each sends its best $L=ok$ pairs, where $o$ is the oversampling factor. At $o=16.4$, eight workers return at most 1,312 pairs. The coordinator considers the union of the returned IDs. A passage absent from every reply cannot be recovered.
+
+\subsection{Estimating omitted scores}
+With $L=10$, a passage could rank eleventh on every worker and still rank first overall. Even when it appears in one reply, the coordinator needs to interpret its absence from the others. A live worker that returned $L$ results tells us something useful. The omitted score cannot exceed the last score $c_w$ in that reply. Substituting zero would give an omitted passage the best possible local distance score.
+
+We model the standardized gaps $(s_w-c_w)/\sigma_w$ for each candidate with a normal distribution of unit variance, using a worker-specific scale $\sigma_w$. We estimate a common location $\theta$ from the observed gaps and the number of live workers that omitted the candidate. For a missing score we use the conditional mean below the cutoff,
+\begin{equation}
+\widehat{s}_w=c_w+\sigma_w
+\left(\theta-\frac{\phi(-\theta)}{\Phi(-\theta)}\right),
+\end{equation}
+where $\phi$ and $\Phi$ denote the standard normal density and cumulative distribution. This is a ranking heuristic. A failed worker supplies no cutoff, so we omit its coordinates entirely and rank using only surviving blocks.
+\section{Experimental Setup}
+We deployed one coordinator (e2-standard-8, 8 vCPUs, 32 GiB) and eight workers (e2-highmem-2, 2 vCPUs and 16 GiB each) in Google Cloud's us-central1-a zone. The Rust processes communicate over private TCP connections. Mean resident memory per worker was about 1.70 GB for Document and IVF Split and 1.74 GB for Dimension Split, which also stores local norm information.
+
+We measured retrieval quality on 3,490 queries. In the Round 3 comparison of IVF and Dimension Split, each run included 32 warm-up queries before the measured sequential requests ($B=1$). Latency covers routing, communication, worker scans, and merging on a loaded index. It excludes query encoding, index construction, and generation. Document Split timings come from separate runs of 64 to 512 queries with a direct single-worker baseline. We assess worker loss separately using the same query set and fixed worker IDs. The \href{https://github.com/NeoAcar/Distributed-RAG/tree/171e736/results}{project logs} (revision \texttt{171e736}) cover scaling, Round 2 worker loss, and Round 3 latency. Round 3 also measures four-worker loss at each oversampling level.
+
+Overlap@10 measures the fraction of the exhaustive top ten recovered by a method. Recall@10 measures the fraction of judged relevant passages retrieved. A perfect overlap score can therefore coexist with modest recall. We also report mean reciprocal rank (MRR), normalized discounted cumulative gain (nDCG), and mean average precision (MAP) to assess where relevant passages appear in the ranking.
 
 \section{Results}
-\subsection{Spark build scaling}
-Table~\ref{tab:build} and Fig.~\ref{fig:speedup} report build times. Fit speedups use the isolated repeats, which ran
-one at a time after the search study; the first fits overlapped the data upload. All eight fits produced byte-identical
-float32 centroids and all four assignment runs produced identical label hashes, so the parallel runs compute the
-same index as the local one.
+\subsection{How much work does routing remove?}
+With one, two, four, and eight workers, median exhaustive search times were 1,325, 668, 361, and 181 ms. The resulting $7.32\times$ speedup is close to linear, but each worker still scans over a million full vectors. IVF reduced the mean total scan to 557,083 passages, or 6.3\% of the collection. The gain came mainly from shorter scans. Of 3,490 queries, 3,487 contacted all eight workers.
 
-\begin{table}[t]
-\caption{Spark build on the full corpus (seconds)}
-\label{tab:build}
-\centering
-\small
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lrrrrr@{}}
-\toprule
-Deployment & vCPU & Fit & Speedup & Assign & Speedup \\
-\midrule
-Local, 1 VM & 2  & 206.84 & 1.00$\times$ & 163.76 & 1.00$\times$ \\
-2 worker VMs & 4  & 109.44 & 1.89$\times$ & 90.22 & 1.82$\times$ \\
-4 worker VMs & 8  & 69.22  & 2.99$\times$ & 50.07 & 3.27$\times$ \\
-8 worker VMs & 16 & 65.81  & 3.14$\times$ & 29.64 & 5.53$\times$ \\
-\bottomrule
-\end{tabular}
-\end{table}
+Table~\ref{main} shows the cost of pruning. IVF retained 96.1\% of the exact neighbors while recall fell from 56.5\% to 54.3\%. The busiest worker scanned 107,367 rows on average, compared with about 69,635 per worker. Mean $\rho$ was 1.54 and the maximum reached 2.54. Balancing the number of stored vectors left substantial variation in the work per query.
+
+\subsection{How many partial scores are enough?}
+At $L=10$, we first compared local scoring rules. Starting with local dot products and cutoff substitution gave 43.2\% overlap. Switching to local squared distance raised it to 63.9\%. Rotation brought it to 65.0\%. The cloud implementation with conditional means reached 70.9\%. 
+
+Increasing $L$ to 164 recovered 88.1\% of exact neighbors with almost the same traffic as IVF. The remaining eight percentage points of overlap relative to IVF corresponded to less than 0.7 percentage points of recall. With $L=1{,}000$, recall rose to 54.0\%, within 0.3 percentage points of IVF, but traffic reached 5.1 times that of IVF. The coordinator now receives up to 8,000 pairs per query. Equal scan work does not eliminate the cost of merging them.
+
+\subsection{Variation across runs}
+At $L=164$, the repeat yielded a p95 of 17.6 ms versus 20.0 ms for IVF. The first run at $L=164$ yielded 23.0 ms, reversing the comparison, while the two medians differed by only 0.05 ms. IVF p95 varied by 0.3 ms. At $L=10$, the two (median, p95) pairs were (15.4, 17.1) and (15.1, 17.3) ms. These runs give no consistent p95 advantage.
 
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}
-\begin{axis}[
-  width=0.95\columnwidth, height=4.2cm,
-  xlabel={Worker VMs (2 vCPU each)}, ylabel={Speedup vs.\ 1 VM},
-  xmode=log, log basis x=2, xtick={1,2,4,8}, xticklabels={1,2,4,8},
-  ymin=0, ymax=8.5, ytick={1,2,4,6,8},
-  legend style={font=\scriptsize, at={(0.02,0.98)}, anchor=north west, draw=none, fill=none},
-  grid=major, grid style={gray!25}, tick label style={font=\scriptsize}, label style={font=\scriptsize}]
-\addplot[gray, dashed] coordinates {(1,1) (2,2) (4,4) (8,8)};
-\addlegendentry{ideal}
-\addplot[blue!70!black, thick, mark=*] coordinates {(1,1) (2,1.89) (4,2.99) (8,3.14)};
-\addlegendentry{k-means fit (131k sample)}
-\addplot[orange!85!black, thick, mark=square*] coordinates {(1,1) (2,1.82) (4,3.27) (8,5.53)};
-\addlegendentry{assignment (8.84M rows)}
+\begin{axis}[width=\columnwidth,height=5.1cm,xlabel={Unavailable workers out of eight},ylabel={Recall@10 (\%)},xmin=0,xmax=7,ymin=0,ymax=60,xtick={0,1,2,4,6,7},ytick={0,15,30,45,60},grid=major,grid style={gray!20},tick label style={font=\footnotesize},label style={font=\footnotesize},legend style={font=\scriptsize,draw=none,at={(0.02,0.02)},anchor=south west}]
+\addplot[blue!70!black,thick,mark=square*] coordinates {(0,56.51)(1,50.57)(2,44.53)(4,29.11)(6,15.35)(7,9.11)};
+\addlegendentry{Document Split}
+\addplot[orange!85!black,thick,dashed,mark=triangle*] coordinates {(0,54.34)(1,48.33)(2,42.49)(4,29.96)(6,15.10)(7,8.31)};
+\addlegendentry{IVF Split}
+\addplot[teal!80!black,thick,mark=*] coordinates {(0,54.04)(1,53.69)(2,53.19)(4,52.35)(6,48.42)(7,40.64)};
+\addlegendentry{Dimension Split $100\times$}
 \end{axis}
 \end{tikzpicture}
-\caption{Spark speedup. Assignment parallelizes over 270 independent blocks; fitting a fixed 131k-row sample has
-little work left per worker beyond four VMs.}
-\label{fig:speedup}
+\caption{Recall on 3,490 queries as workers are excluded in ID order. Each point uses the same passage collection without replicas.}
+\label{fault}
 \end{figure}
 
-Assignment scales nearly linearly up to four workers and reaches 5.53$\times$ at eight, because its 270 block tasks
-are independent and proportional to corpus size. Fitting gains only 4.9\% from four to eight workers: the sample is
-fixed, each MLlib iteration ends with a driver-side aggregation, and 32 partitions on 16 cores leave each core only
-two partitions per iteration. Spark therefore pays off for the data-proportional stage, while training on a sample
-remains cheap enough for a single machine. For reference, a streaming Rust builder on a laptop (4 threads) trained
-on the same sample size in 5.7\,s and assigned all rows in 65.2\,s; MLlib's generality costs time at this size, but
-the Spark path scales out with the data.
+\subsection{Fault tolerance without replication}
+We excluded workers $0$ through $f-1$ for each failure count $f$ in Fig.~\ref{fault}. With four workers unavailable, Document and IVF Split retained 48.7\% and 49.4\% overlap, respectively. The two methods lost access to roughly half the collection. At the same failure count, raising $L$ from 10 to 164 increased Dimension Split overlap from 59.3\% to 73.1\%. Dimension Split at $100\times$ still evaluated every selected passage using 192 coordinates. At this setting, overlap fell from 92.6\% to 75.4\% and recall from 54.0\% to 52.4\%.
 
-\subsection{Search quality and latency}
-Table~\ref{tab:search} shows the probe sweep. Quality depends only on the probe count, since every layout returns
-identical IDs; latency depends on the layout. Even exhaustive search reaches only 58.6\% Recall@10, the ceiling set by
-the embedding model. At 64 probes the index recovers 97.0\% of exact neighbors and 55.5\% labeled recall while
-scanning 575,899 rows per query; 256 probes reproduce exact search on this query set.
+With one worker left, the surviving 48 coordinates still yielded 40.6\% recall, compared with 9.1\% for Document Split and 8.3\% for IVF. These tests quantify ranking quality after a known loss of capacity. They do not measure failure detection time, recovery, or coordinator failure. Other subsets of workers could yield different results.
 
-\begin{table}[t]
-\caption{Full-corpus search (64 queries). Latency is p95 in ms}
-\label{tab:search}
-\centering
-\small
-\setlength{\tabcolsep}{2.6pt}
-\begin{tabular}{@{}rrrrrrr@{}}
-\toprule
-Probes & Rows scanned & Overlap & Recall & MRR & Direct & 8 VMs \\
-\midrule
-4     & 38,734    & 78.3\%  & 47.7\% & 0.229 & 8.37    & 7.12 \\
-16    & 150,205   & 89.4\%  & 50.8\% & 0.242 & 29.04   & 12.31 \\
-64    & 575,899   & 97.0\%  & 55.5\% & 0.267 & 100.33  & 23.78 \\
-256   & 2,302,346 & 100.0\% & 58.6\% & 0.290 & 383.48  & 72.11 \\
-Exact & 8,841,823 & 100.0\% & 58.6\% & 0.290 & 1740.77 & 240.03 \\
-\bottomrule
-\end{tabular}
-\end{table}
+\section{Scaling Laws}
+\subsection{Computation and load balance}
+For a fixed corpus, an exhaustive scan costs $O(ND/W)$ per worker. After routing, IVF's busiest worker performs $O(\rho SD/W)$ coordinate operations, while Dimension Split performs $O(SD/W)$ on each worker for evenly divided dimensions. With equally sized lists, $S\approx Np/C$. Holding $p$ and $C$ fixed therefore leaves both scans linear in $N$. Growing $C$ proportionally to $\sqrt{N}$ would balance a direct centroid scan of order $CD$ against a selected scan of order $NpD/C$ for fixed $p$. Maintaining recall as the collection grows may require changing $p$ as well.
 
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}
-\begin{axis}[
-  width=0.95\columnwidth, height=4.3cm, ybar, bar width=6pt,
-  ymode=log, ymin=10, ymax=3000, log origin=infty,
-  symbolic x coords={Direct,1 VM,2 VMs,4 VMs,8 VMs}, xtick=data,
-  ylabel={p95 latency (ms)},
-  legend style={font=\scriptsize, at={(0.98,0.98)}, anchor=north east, draw=none, fill=none},
-  grid=major, grid style={gray!25}, tick label style={font=\scriptsize}, label style={font=\scriptsize}]
-\addplot[fill=gray!60] coordinates {(Direct,1740.77) (1 VM,1418.38) (2 VMs,1096.60) (4 VMs,907.92) (8 VMs,240.03)};
-\addlegendentry{exhaustive}
-\addplot[fill=blue!60!black] coordinates {(Direct,100.33) (1 VM,103.15) (2 VMs,80.75) (4 VMs,41.98) (8 VMs,23.78)};
-\addlegendentry{64 probes}
-\end{axis}
-\end{tikzpicture}
-\caption{Single-request p95 latency by serving layout. ``Direct'' scans in-process on one worker VM; the others
-route over TCP to 1--8 workers.}
-\label{fig:latency}
-\end{figure}
+Query latency includes the slowest worker's completion time plus routing and merging. As $W$ grows, the scan term shrinks but the coordinator can receive up to $WL$ pairs in Dimension Split. This limits how far the measured scan balance can translate into faster responses.
 
-Fig.~\ref{fig:latency} shows the effect of workers. One TCP worker is no faster than direct search, so the network
-hop costs little. At 64 probes, eight workers reach 23.78\,ms p95 (4.2$\times$ direct) and 50.3 serial queries/s;
-for an exhaustive scan they are 7.25$\times$ faster. At four probes eight workers barely help (7.12 vs.\ 8.37\,ms):
-when a query has little work, fan-out overhead dominates. Under a 50\,ms p95 budget, direct search can afford only
-16 probes (89.4\% overlap) while four or eight workers afford 64 probes (97.0\%), so extra workers buy quality at
-fixed latency.
+\subsection{Communication as dimensions grow}
+Let $A$ be the number of workers owning at least one selected list. Each float uses four bytes, each list ID two, and each result pair eight. Counting application payload in both directions gives
+\begin{align}
+B_{\rm doc}&=4WD+8Wk,\\
+B_{\rm IVF}&=4AD+2A+2p+8Ak,\\
+B_{\rm dim}&=4D+2Wp+8WL.
+\end{align}
+IVF sends each active worker the full vector, its list count, and its assigned list IDs. Dimension Split sends the selected list IDs to every worker but sends each coordinate only once.
 
-\subsection{Comparison with FAISS IndexIVFFlat}
-On a 100,000-passage sample (128 evaluation queries, $k{=}1{,}024$) we compared our Spark-built lists with FAISS's
-own \texttt{IndexIVFFlat} with the same number of lists over the same vectors. At 64 probes the Spark-built index recovered 93.2\% of exact
-neighbors versus 91.8\% for FAISS, and at 16 probes 83.0\% versus 81.1\%. On a 1M-passage subset in the progress
-report, Spark-built lists loaded into FAISS's scanner matched FAISS clustering within 0.5 overlap points at
-$k{=}1{,}024$ and $4{,}096$. MLlib clustering is thus as good as FAISS's; the difference lies in build cost and
-in the ability to scale assignment across machines. FAISS's single-threaded scanner was faster per query at 100k
-(0.88 vs.\ 2.12\,ms p95 at 64 probes), which reflects implementation constants rather than index quality.
+Under independent uniform list placement, a worker receives no selected list with probability $(1-1/W)^p$. Thus $\mathbb{E}[A]=W[1-(1-1/W)^p]$, about 7.9985 for our settings, close to the measured 7.999. This approximation ignores correlations between selected lists.
 
-\subsection{Placement ablation}
-With eight workers we changed only list ownership (Table~\ref{tab:place}). Balancing reduced the spread between the
-largest and smallest shard to 881 rows, versus 110,596 for round-robin and 166,669 for contiguous ranges. Per-query
-load improved less: at 64 probes the mean busiest-worker scan fell by 2.8\% versus round-robin and its p95 by
-10.5\%. Balanced placement had lower p95 latency than round-robin in both passes, but contiguous placement was
-slowest in pass A and fastest in pass B. The second pass, run in reverse order, was 61--94\% slower for every policy
-on the exhaustive scan, so we compare policies only within a pass and do not claim a significant winner. Storage
-balance fixes memory skew; per-query skew depends on which lists a query probes together.
-
-\begin{table}[t]
-\caption{Placement ablation, 8 workers, 64 probes}
-\label{tab:place}
-\centering
-\small
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lrrrrr@{}}
-\toprule
-Policy & Largest & Mean & p95 & p95 A & p95 B \\
- & shard & busiest & busiest & (ms) & (ms) \\
-\midrule
-Balanced    & 1,105,627 & 110,798 & 133,200 & 23.78 & 38.60 \\
-Round-robin & 1,163,897 & 113,937 & 148,849 & 25.74 & 45.10 \\
-Contiguous  & 1,156,715 & 113,978 & 141,938 & 28.12 & 31.11 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}
-\begin{axis}[
-  width=0.95\columnwidth, height=4.0cm,
-  xlabel={Probed lists (of 1,024)}, ylabel={Percent},
-  xmode=log, log basis x=2, xtick={4,16,64,256,1024}, xticklabels={4,16,64,256,1024},
-  ymin=40, ymax=104, ytick={40,60,80,100},
-  legend columns=3, legend style={font=\scriptsize, at={(0.5,1.02)}, anchor=south, draw=none, fill=none,
-    /tikz/every even column/.append style={column sep=4pt}},
-  grid=major, grid style={gray!25}, tick label style={font=\scriptsize}, label style={font=\scriptsize}]
-\addplot[blue!70!black, thick, mark=*] coordinates {(4,78.3) (16,89.4) (64,97.0) (256,100) (1024,100)};
-\addlegendentry{Overlap@10}
-\addplot[orange!85!black, thick, mark=square*] coordinates {(4,47.7) (16,50.8) (64,55.5) (256,58.6) (1024,58.6)};
-\addlegendentry{Recall@10 (labels)}
-\addplot[gray, dashed, domain=4:1024, samples=2] {58.6};
-\addlegendentry{exact recall}
-\end{axis}
-\end{tikzpicture}
-\caption{Quality versus probes on the full corpus (64 queries). 64 probes scan 6.5\% of the rows and lose 3.1
-recall points relative to exact search.}
-\label{fig:quality}
-\end{figure}
-
-\subsection{RAG demonstration}
-MiniLM encodes the question on the laptop, the eight cloud workers retrieve with 64 probes, and FLAN-T5-small reads
-the three best passages. For ``What is the effect of salt on the boiling point of water?'' the workers scored
-589,279 passages; the passage stating the boiling point elevation ranked second and the generator answered only
-``dissolved salt''. A local CPU replay of the same index with the question ``Does adding salt raise or lower the
-boiling point of water?'' ranked that passage first (576,630 passages scored) and answered ``raise''. The
-demonstration shows the pipeline works end to end but does not measure answer quality.
-
-\section{Discussion and Limitations}
-\textbf{Lessons.} (1) Distribute what grows with the data: assignment over 8.84M rows scaled, while k-means on a
-fixed sample did not need to. (2) An IVF and parallelism multiply: probing reduces the rows per query by
-15$\times$ at 64 probes (Fig.~\ref{fig:quality}) and eight workers divide the remainder, together cutting p95 from
-1,741\,ms (exact, one VM) to 24\,ms. (3) Check results by hashes, not only by timings: identical centroid and label
-hashes across Spark deployments and identical ranked-ID digests across serving layouts let us compare speed without
-worrying that a faster configuration computed something different. (4) Balanced storage is not balanced work.
-
-\textbf{Limitations.} Latency was measured for one client at a time with indexes already in memory; concurrency, cold starts and updates
-need separate experiments. Each configuration ran once (twice for the ablation), so tail estimates over 64 queries
-carry run-to-run variation, as the pass-to-pass drift shows. The FAISS comparison was run at 100k and 1M rather
-than on the full corpus. Whole-list placement means a probed list is scanned by one worker; splitting large lists
-or replicating frequently probed ones could reduce the busiest-worker load further.
+At $D=384$ and $L=164$, the two approximate methods each use about 13.1 KB per query. Holding $W=8$, $p=64$, and $L=164$ fixed, the model predicts 49.9 KB for IVF and 17.7 KB for Dimension Split at $D=1{,}536$. At $D=3{,}072$ these values become 99.1 and 23.8 KB. These are payload projections. A different embedding model could change the oversampling needed for comparable recall.
 
 \section{Conclusion}
-A Spark-trained IVF-Flat index over 8.84M passages matches FAISS clustering quality, its data-proportional build step
-scales to 5.53$\times$ on eight workers, and sharded serving lets the same latency budget afford a higher probe
-count and therefore better retrieval. Code, measurements and reproduction steps are public at
-\url{https://github.com/NeoAcar/Distributed-RAG}.
+Document Split accelerated exact search by $7.32\times$. IVF cut scan volume by 93.7\% but left each passage dependent on one worker. Dimension Split kept every selected passage searchable after worker loss. At IVF's traffic budget it recovered fewer exact neighbors. Raising the budget to 66.56 KB brought recall within 0.3 percentage points of IVF.
 
-\section*{Team Contributions}
-% TODO(team): confirm or correct each line before submission.
-\textbf{\"O.~F.~San:} [fill in]. \textbf{M.~K.~Bulut:} [fill in]. \textbf{M.~E.~Acar:} [fill in].
+\section*{Author Contributions}
+\"Omer Faruk San worked on corpus validation, embeddings, Spark experiments, and the exact search baseline. Mustafa Kerem Bulut worked on IVF placement, distributed query execution, and load and failure tests. Mehmet Emin Acar led the scaling analysis and cloud evaluation and developed the partial-score merge and oversampling experiments. All three contributed to the design, interpretation, and report.
 
-\section*{Acknowledgment of AI Use}
-Following the ICLR policy on LLM use, we disclose that AI coding assistants (OpenAI Codex and Anthropic Claude) were
-used to help implement and run the experiments and to draft and edit this report. All numbers are taken from the
-measurement files in the repository, and the authors reviewed the code, results and text and take full
-responsibility for them.
-
+\section*{AI Assistance}
+OpenAI Codex and Anthropic Claude assisted with implementation, running experiments, and drafting and editing the report. Codex also compared the reported values with experiment logs and revised the analysis of repeated runs. The authors are responsible for the results and interpretations.
 \begin{thebibliography}{99}
-\footnotesize
-\bibitem{rag} P.~Lewis \emph{et al.}, ``Retrieval-augmented generation for knowledge-intensive NLP tasks,'' NeurIPS
-2020. \url{https://arxiv.org/abs/2005.11401}
-\bibitem{pq} H.~J\'egou, M.~Douze, C.~Schmid, ``Product quantization for nearest neighbor search,'' IEEE TPAMI,
-2011. \url{https://doi.org/10.1109/TPAMI.2010.57}
-\bibitem{faiss} J.~Johnson, M.~Douze, H.~J\'egou, ``Billion-scale similarity search with GPUs,'' 2017.
-\url{https://arxiv.org/abs/1702.08734}
-\bibitem{faisslib} M.~Douze \emph{et al.}, ``The Faiss library,'' 2024. \url{https://arxiv.org/abs/2401.08281};
-index types: \url{https://github.com/facebookresearch/faiss/wiki/Faiss-indexes}
-\bibitem{hnsw} Y.~Malkov, D.~Yashunin, ``Efficient and robust approximate nearest neighbor search using HNSW
-graphs,'' 2016. \url{https://arxiv.org/abs/1603.09320}
-\bibitem{spann} Q.~Chen \emph{et al.}, ``SPANN: Highly-efficient billion-scale approximate nearest neighbor search,''
-NeurIPS 2021. \url{https://arxiv.org/abs/2111.08566}
-\bibitem{databricks} Databricks, ``Decoupled by design: Billion-scale vector search.''
-\url{https://www.databricks.com/blog/decoupled-design-billion-scale-vector-search}
-\bibitem{mllib} X.~Meng \emph{et al.}, ``MLlib: Machine learning in Apache Spark,'' JMLR, 2016.
-\url{https://arxiv.org/abs/1505.06807}; \url{https://spark.apache.org/docs/latest/ml-clustering.html}
-\bibitem{kmeanspar} B.~Bahmani \emph{et al.}, ``Scalable k-means++,'' VLDB, 2012.
-\url{https://arxiv.org/abs/1203.6402}
-\bibitem{beir} N.~Thakur \emph{et al.}, ``BEIR: A heterogeneous benchmark for zero-shot evaluation of information
-retrieval models,'' 2021. \url{https://arxiv.org/abs/2104.08663}; data:
-\url{https://huggingface.co/datasets/BeIR/msmarco}, labels: \url{https://huggingface.co/datasets/BeIR/msmarco-qrels}
-\bibitem{msmarco} P.~Bajaj \emph{et al.}, ``MS MARCO: A human generated machine reading comprehension dataset,''
-2016. \url{https://arxiv.org/abs/1611.09268}
-\bibitem{sbert} N.~Reimers, I.~Gurevych, ``Sentence-BERT,'' EMNLP 2019. \url{https://arxiv.org/abs/1908.10084};
-model: \url{https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}
-\bibitem{minilm} W.~Wang \emph{et al.}, ``MiniLM: Deep self-attention distillation,'' NeurIPS 2020.
-\url{https://arxiv.org/abs/2002.10957}
+\bibitem{rag} P. Lewis \emph{et al.}, ``Retrieval-augmented generation for knowledge-intensive NLP tasks,'' in \emph{NeurIPS}, 2020.
+\bibitem{faisslib} M. Douze \emph{et al.}, ``The Faiss library,'' arXiv:2401.08281, 2024.
+\bibitem{pq} H. J\'egou, M. Douze, and C. Schmid, ``Product quantization for nearest neighbor search,'' \emph{IEEE TPAMI}, vol. 33, no. 1, pp. 117--128, 2011.
+\bibitem{beir} N. Thakur \emph{et al.}, ``BEIR: A heterogeneous benchmark for zero-shot evaluation of information retrieval models,'' in \emph{NeurIPS}, 2021. MS MARCO \href{https://huggingface.co/datasets/BeIR/msmarco}{passages} and \href{https://huggingface.co/datasets/BeIR/msmarco-qrels}{relevance labels}, Hugging Face.
+\bibitem{msmarco} P. Bajaj \emph{et al.}, ``MS MARCO: A human generated machine reading comprehension dataset,'' arXiv:1611.09268, 2016.
+\bibitem{sbert} N. Reimers and I. Gurevych, ``Sentence-BERT,'' in \emph{EMNLP}, 2019. Model checkpoint \href{https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}{all-MiniLM-L6-v2}.
+\bibitem{minilm} W. Wang \emph{et al.}, ``MiniLM: Deep self-attention distillation for task-agnostic compression of pre-trained transformers,'' in \emph{NeurIPS}, 2020.
+\bibitem{mllib} X. Meng \emph{et al.}, ``MLlib: Machine learning in Apache Spark,'' \emph{JMLR}, vol. 17, pp. 1--7, 2016.
 \end{thebibliography}
-
 \end{document}
+
+
+

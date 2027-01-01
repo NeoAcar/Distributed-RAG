@@ -1,5 +1,7 @@
 # Distributed Vector Retrieval for RAG
 
+[Watch the animated explanation of Distributed RAG on YouTube](https://youtu.be/ZE_1vnnGMp4)
+
 [Scaling laws & 9-VM GCP study](SCALING_LAWS.md) · [GCP Round 1 scaling](results/gcp-scaling) · [GCP Round 2 full 3,490q / Batch / Quorum](results/gcp-round2) · [Dimension splitting study](DIM_STUDY.md) · [IEEE final report (4 pages)](report/final_report.pdf) · [Interactive report](REPORT.html) · [Visual presentation](PRESENTATION.html) · [Slides PDF](SLIDES.pdf) · [Cloud methods](CLOUD.md)
 
 We index **all 8,841,823 MS MARCO passages** (`D = 384`, `all-MiniLM-L6-v2`) and evaluate three distributed retrieval architectures on Google Compute Engine (**1 × `e2-standard-8` coordinator + 8 × `e2-highmem-2` workers**, `us-central1-a`):
