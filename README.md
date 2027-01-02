@@ -130,7 +130,7 @@ cargo test --locked
 
 ### 1. Get the data
 
-The corpus is the [BEIR release of MS MARCO](https://huggingface.co/datasets/BeIR/msmarco), encoded with [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2). The script downloads pinned versions and checks the corpus hash. Plan for about 30 GB of disk. Encoding 8.8 million passages is the slow part, so use a GPU if you can. It resumes where it stopped.
+The corpus is the [BEIR release of MS MARCO](https://huggingface.co/datasets/BeIR/msmarco), encoded with [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2). The script downloads pinned versions and checks the corpus hash. Plan for about 30 GB of disk. Encoding 8.8 million passages is the slow part, so use a GPU if you can. It resumes where it stopped. MS MARCO has its own [terms of use](https://huggingface.co/datasets/BeIR/msmarco), so check them before sharing the data.
 
 ```bash
 uv venv --python 3.12 && source .venv/bin/activate
@@ -226,9 +226,3 @@ On a cluster, start one worker per machine and list their private addresses. Eac
 | [`SLIDES.html`](SLIDES.html) | Slides with animations. Download and open in a browser |
 | [`REPRODUCE.md`](REPRODUCE.md) | Spark index build, laptop pilots and other earlier work |
 | [`assets/readme/build.py`](assets/readme/build.py) | Draws the figures on this page from the logs |
-
-## Authors
-
-Mehmet Emin Acar, Ömer Faruk San and Mustafa Kerem Bulut, Istanbul Technical University. Built for YZV 411E Big Data Analytics. The [report](report/final_report.pdf) lists who did what and how AI tools were used.
-
-MS MARCO has its own [terms of use](https://huggingface.co/datasets/BeIR/msmarco). Check them before sharing the data.
